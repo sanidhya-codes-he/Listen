@@ -50,7 +50,7 @@
 while the lessons are fresh, and the stage's last issue (S2-19) polishes the whole. Each section
 is taught from zero: the problem first, then the idea, an analogy and where it stops being true,
 the real code and real output, the usual mistakes, and a quick check (answers at the end). So far
-it covers ten issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04 and S2-01.
+it covers eleven issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01 and S2-20.
 \end{abstract}
 
 \tableofcontents
@@ -818,6 +818,204 @@ changes?
 \end{quickcheck}
 
 % =====================================================================
+\section{S2-20: store apps in the app index}
+\subsection{The problem}
+S2-03 found one gap: ``Notepad'' was not found. The app index reads Start Menu \emph{shortcut
+files}, and Windows 11's built-in apps (Notepad, Calculator, Paint, Settings, Photos) are
+\textbf{store apps}: they have no \texttt{.lnk} file, so the scan never sees them. These are the
+apps people ask for most. The same issue also took over a second, smaller problem (S2-21, folded in
+by the owner on 7 November): a \emph{damaged} shortcut file was being indexed as if it were a store
+app.
+
+\subsection{The idea: start an app by its id, not by a file}
+Starting a program normally means giving Windows a file path. A store app lives in a locked folder,
+so Windows gives each one an \textbf{AppUserModelID} (``AUMID''): a unique name it uses to start
+the app, group its taskbar windows and pin it. The shell's \emph{Applications folder}
+(\texttt{shell:AppsFolder}, a virtual folder, not a real one on disk) lists every app with its id.
+Notepad's id reads like this:
+\begin{lstlisting}
+Microsoft.WindowsNotepad _ 8wekyb3d8bbwe ! App
+package name               publisher code  which app inside the package
+\end{lstlisting}
+\noindent You can try it yourself: press Win+R and paste
+\begin{lstlisting}
+shell:AppsFolder\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App
+\end{lstlisting}
+\noindent Notepad opens. That is exactly what \texttt{launch\_app} now does. Real output from the owner's laptop
+(\texttt{read\_store\_apps()}, run on 30 November):
+\begin{lstlisting}
+180 items; 54 store apps
+{'own id': 61, 'store': 54, 'folder\\exe': 46, 'path': 19}
+\end{lstlisting}
+\noindent Only the 54 ids that contain \texttt{!} are store apps. The other 126 already have a
+Start Menu shortcut, so adding them would index the same program twice. That was step 3's first
+decision: \emph{only items with \texttt{!}}.
+
+\begin{analogy}
+The app's name is a person's name; the AppUserModelID is their passport number. Two apps can share a
+name, and Windows only accepts the number at the gate. \emph{Where it breaks:} a passport number
+never changes, but an app's id can if it is reinstalled as a different package, so the index is
+rebuilt instead of saved once.
+\end{analogy}
+
+\subsection{The code}
+Reading the folder (pywin32, already a dependency since S2-03; measured 1.3 to 1.6\,s warm against
+3.0\,s for the PowerShell command, so it was chosen):
+\begin{lstlisting}[language=Python]
+def read_store_apps() -> list[tuple[str, str]]:
+    import win32com.client  # Windows only, as above
+    folder = win32com.client.Dispatch("Shell.Application").NameSpace("shell:AppsFolder")
+    return [(item.Name, item.Path) for item in folder.Items()]
+\end{lstlisting}
+\noindent It returns a \emph{list} of (name, id) pairs, not a dict: see ``Two apps, one name''
+below. \texttt{App} got one new optional field, and \texttt{shortcut} may now be \texttt{None}:
+\begin{lstlisting}[language=Python]
+@dataclass(frozen=True)
+class App:
+    name: str
+    shortcut: Path | None  # None for a store app found only in shell:AppsFolder
+    target: Path | None    # the program itself; None for store apps
+    app_id: str | None = None  # a store app's AppUserModelID
+\end{lstlisting}
+\noindent The owner's first decision (7 November) was a new field rather than
+\texttt{shortcut = Path("shell:...")}: a \texttt{Path} that is not a file path is a trap for the
+next reader. The default \texttt{None} also meant S2-03's and S2-04's tests kept passing. Then
+\texttt{launch\_app} picks what to open:
+\begin{lstlisting}[language=Python]
+found = installed_app(system, app)
+# a store app has no shortcut: Windows starts it by its AppUserModelID
+return system.launch(rf"shell:AppsFolder\{found.app_id}" if found.app_id else found.shortcut)
+\end{lstlisting}
+\noindent Safety is unchanged: the id comes from Windows' own folder, never from speech, so there
+is still no ``run any program'' (S2-04's rule).
+
+\subsection{Two apps, one name}
+The \emph{pr-reviewer} found that the first version kept the last item for each name
+(\texttt{\{item.Name: item.Path ...\}}). The owner's laptop lists ``Photos'' twice, so ``open
+Photos'' opened OneDrive Photos. The owner then set a rule (24 November): \emph{prefer Windows' own
+version}, over a shortcut and over another store app. \texttt{rebuild()} now adds store apps
+\emph{first}, sorted so that ids starting \texttt{Microsoft.Windows} come first, and
+\texttt{setdefault} keeps the first one it sees:
+\begin{lstlisting}[language=Python]
+for name, app_id in sorted(store, key=lambda item: not item[1].startswith(WINDOWS_OWN)):
+    if "!" in app_id:
+        apps.setdefault(name.lower(), App(name, None, None, app_id))
+\end{lstlisting}
+\noindent Traced with the test's worst case, the two ``Photos'' listed in the wrong order:
+\begin{center}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{item (as listed)} & \textbf{sort key} & \textbf{what \texttt{setdefault} does} \\
+\midrule
+Photos, OneDrive's id & \texttt{True} (id does not start with \texttt{Microsoft.Windows}) & sorted second: \texttt{photos} is already taken, ignored \\
+Photos, Windows' id & \texttt{False} & sorted first: stored \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent \texttt{False} sorts before \texttt{True}, so ``Windows' own'' wins whatever order Windows
+lists them in. Python's sort is stable, so among equals the first listed stays first. Because the
+store loop runs \emph{before} the shortcut loop, a shortcut called ``Photos'' would be skipped
+too (\texttt{key in apps}). Today no shortcut name equals a store app name on the laptop, so that
+half of the rule changes nothing yet.
+
+\subsection{A damaged shortcut}
+Found on 7 November with the real reader: an empty file, garbage text and a real shortcut cut to
+40 bytes do \emph{not} raise an error. The reader returns \texttt{""} (``no target''), exactly what
+a store app gives, so each would have been indexed as a store app that cannot start. The fix
+checks the file's first bytes: every real \texttt{.lnk} starts \texttt{4C 00 00 00} and has a
+76-byte header.
+\begin{lstlisting}[language=Python]
+header = file.read(LNK_HEADER_SIZE)          # 76
+...
+return len(header) == LNK_HEADER_SIZE and header.startswith(LNK_MAGIC)   # b"L\0\0\0"
+\end{lstlisting}
+\noindent A file that fails is left out with one warning that names the \emph{file}
+(\texttt{damaged shortcut skipped: Broken.lnk}); a file name is not spoken words, so logging it
+is allowed. A shortcut with a good header and a damaged body is \emph{not} caught (the reader
+returns \texttt{""} for it too); the PR lists it as a known limitation.
+
+\subsection{When the app is gone: say why}
+The owner asked in step 3: ``suppose an app exists in the app index but we uninstall it, how is
+this resolved?'' The answer starts from how the index works: \texttt{rebuild()} builds a new dict
+and swaps it in, so the index is a \textbf{snapshot}, a photo of what was installed at the last
+rebuild. An app uninstalled at 15:00 is still found at 15:01 and the launch fails. Step 3 decided
+that a failed launch should say \emph{why}, and that only ``gone'' triggers a rebuild. Windows
+leaves a number behind when a call fails (read right after the call with
+\texttt{ctypes.get\_last\_error()}, which works because \texttt{windows.py} already loads
+\texttt{shell32} with \texttt{use\_last\_error=True}). Real output on the laptop, for a deleted
+shortcut and an uninstalled store id:
+\begin{lstlisting}
+C:\nope\Gone.lnk -> failed, code 2: The system cannot find the file specified.
+shell:AppsFolder\Fake.App_8wekyb3d8bbwe!App -> failed, code 2: The system cannot find ...
+\end{lstlisting}
+\noindent Both give 2, so one rule covers both:
+\begin{lstlisting}[language=Python]
+def launch_error(code: int) -> ActionError:
+    if code in (2, 3):  # file / path not found: uninstalled since the last rebuild
+        return AppNotInstalledError("the app isn't installed any more")
+    if code in (5, 1260):  # access denied / blocked by a policy
+        return ActionError("Windows blocked the app")
+    if code == 1223:  # the admin prompt was answered "No"
+        return ActionError("starting the app was cancelled")
+    return ActionError("the app could not be started")
+\end{lstlisting}
+\noindent \texttt{AppNotInstalledError} is a subclass of \texttt{ActionError}, so S2-16 can tell
+``the index is stale, rebuild once'' from every other failure without reading the message. The
+rejected options are as instructive as the chosen one: \emph{retry after a rebuild and remove the
+app if it fails again} would report an installed app as ``no installed app matches''; \emph{rebuild
+on every failure} would pay 1.3 to 3.5\,s for a rebuild that cannot help when the problem is a
+policy. Codes 5, 1260 and 1223 could not be caused safely, so they come from Windows' documentation
+and are tested only as a mapping. The launch also sets \texttt{SEE\_MASK\_FLAG\_NO\_UI}: without it
+Windows shows its own error box, and a test waiting on it would hang. Listen says the error
+instead.
+
+\begin{analogy}
+The index is a phone book printed each morning. Someone who moves at noon is still in today's book;
+you call and it does not connect. Tomorrow's book is right. \emph{Where it breaks:} Listen can
+reprint its book at any moment (a rebuild takes a few seconds), and the error code tells it
+whether reprinting would help.
+\end{analogy}
+
+\subsection{What the review found}
+\begin{caution}
+\textbf{It worked on my machine, by luck: COM on a worker thread.} \texttt{win32com} talks to
+Windows through \textbf{COM}, and every thread must switch COM on for itself (\texttt{CoInitialize})
+before using it. Step 3 asked ``does it work from a worker thread?'' and the check said yes, but
+that check had imported pywin32 \emph{on the worker itself}, which sets COM up as a side effect.
+The reviewer imported it on the main thread first, and both readers raised
+\texttt{CoInitialize has not been called} (S2-03's \texttt{read\_targets} had always had this
+bug). S2-16 will call \texttt{rebuild()} from a worker, so it would have crashed on the first
+daily refresh. \texttt{rebuild()} now wraps both readers in \texttt{pythoncom.CoInitialize()} /
+\texttt{CoUninitialize()} in a \texttt{try/finally}, and the new test runs in a \emph{fresh
+process} so no earlier test can set COM up by accident. The lesson: a check that depends on what
+ran before it proves little.
+\end{caution}
+
+\begin{caution}
+\textbf{A box ticked without the check.} The issue's first ``done when'' box (``launched by a
+manual check'') was ticked while the PR said the check was not done: the issue file would have
+become a record of something nobody saw. It was unticked, the check was run on the owner's laptop, and the results
+went into the PR: Notepad and Calculator opened, and \texttt{launch()} returned \texttt{None} for
+both (Windows hands store apps to its own launcher, so Listen gets no process id). Also, the first
+round of ``break the code on purpose'' checks was invalid: the helper script that makes each edit
+had been deleted, nothing changed, and every test ``passed''. It was caught, the helper recreated,
+and the second round gave the real result: each of six breaks failed at least one test. M4's rule
+again: a green run only counts if you saw that the same run could be red.
+\end{caution}
+
+\noindent One smaller finding: the damaged-shortcut test's fake reader \emph{raised} for the broken
+file while the real one returns \texttt{""}, so the test failed for the wrong reason. The fake now
+returns \texttt{""} too.
+
+\begin{quickcheck}{10}
+(a) Windows lists ``Tool'' twice, in this order: \texttt{Vendor.ToolA\_abc!App}, then
+\texttt{Microsoft.WindowsTool\_8wekyb3d8bbwe!App}. Which does ``open tool'' start, and which line of
+the sort makes it so? (b) You uninstall Spotify at 15:00 and say ``open Spotify'' at 15:01. What
+does Listen say, which Windows code does that come from, and does the index still list Spotify
+afterwards?
+\end{quickcheck}
+
+% =====================================================================
 \section{Key takeaways so far}
 \begin{center}
 \renewcommand{\arraystretch}{1.2}
@@ -835,6 +1033,7 @@ M5 & a test that interrupts must make sure the interrupt cannot escape into pyte
 S2-03 & test a threshold with values just under it; refuse rather than guess wrong \\
 S2-04 & a menu of allowed actions; apps by name only; errors never quote what was said \\
 S2-01 & commands are data checked at the edge: skip the bad entry, keep the last good file; confirmation follows \texttt{risk}, set in YAML \\
+S2-20 & start a store app by its id; the first entry for a name wins, so order decides; Windows says why a launch failed in a number, and only ``gone'' rebuilds \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -872,6 +1071,13 @@ S2-01 & commands are data checked at the edge: skip the bad entry, keep the last
         good version''. (b) The command asks first, because \texttt{risk: high} defaults to
         \texttt{continuous: confirm}; no Python file changes, only the YAML. (Writing
         \texttt{continuous: allow} in the YAML would override it.)
+  \item (a) The Microsoft one. The sort key \texttt{not item[1].startswith(WINDOWS\_OWN)} is
+        \texttt{False} for \texttt{Microsoft.Windows...} and \texttt{True} for the vendor's, and
+        \texttt{False} sorts first, so it reaches \texttt{setdefault} first and keeps the name. (b)
+        ``the app isn't installed any more'': Windows gave code 2 (file not found), which
+        \texttt{launch\_error} turns into \texttt{AppNotInstalledError}. The index still lists
+        Spotify: it is a snapshot, and S2-20 only raises the error; S2-16 will rebuild it once on
+        that error.
 \end{enumerate}
 
 \end{document}
