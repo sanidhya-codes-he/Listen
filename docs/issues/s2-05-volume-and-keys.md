@@ -56,7 +56,7 @@ Ducking other apps' sessions (S2-15).
       its `file:line` at load and in `listen commands check` (tested)
 - [x] `press_keys` presses nothing when its app is not in front (tested); the volume works on a
       worker thread (tested on real Windows)
-- [ ] manual check documented in the PR
+- [x] manual check documented in the PR (done 2026-12-06: Terminal, Chrome, neither; 11 volume steps; a bad key in a file)
 
 ## How to test
 ```
