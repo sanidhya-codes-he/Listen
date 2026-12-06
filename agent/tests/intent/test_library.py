@@ -55,8 +55,7 @@ def test_a_valid_file_loads_every_section(tmp_path):
 def test_unset_fields_get_their_defaults(tmp_path):
     write(tmp_path, "core.yaml", command_file(GOOD))
     [hello] = CommandFiles(tmp_path).library.commands
-    assert (hello.risk, hello.continuous, hello.focus_first, hello.when_app) == (
-        "low", "allow", False, None)
+    assert (hello.risk, hello.continuous, hello.when_app) == ("low", "allow", None)
 
 
 def test_close_app_asks_first_in_continuous_mode_but_routines_do_not(tmp_path):
@@ -102,6 +101,8 @@ BROKEN = {
     "action and steps": ("    action: set_mute\n    steps: [{action: set_mute}]\n",
                          "needs either 'action' or 'steps', not both"),
     "neither": ("    risk: low\n", "needs either 'action' or 'steps'"),
+    # owner, 2026-12-06: Listen never brings an app forward to press keys, so no focus_first
+    "focus_first": ("    action: set_mute\n    focus_first: true\n", "unknown key 'focus_first'"),
     # S2-05: one gate for every place keys appear (spec §3.5)
     "refused keys": ("    action: press_keys\n    when_app: x\n    params: {keys: win+r}\n",
                      "keys 'win+r': 'win' is not an allowed key"),

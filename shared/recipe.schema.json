@@ -61,7 +61,6 @@
         "steps": {"description": "A routine (spec §3.8).", "type": "array", "minItems": 1,
                   "items": {"$ref": "#/$defs/step"}},
         "when_app": {"type": "string", "minLength": 1},
-        "focus_first": {"type": "boolean"},
         "risk": {"enum": ["low", "high"]},
         "continuous": {"enum": ["allow", "confirm", "block"]},
         "undo": {

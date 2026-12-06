@@ -26,7 +26,6 @@ class Command:
     url_from: str | None
     steps: tuple[dict, ...]
     when_app: str | None
-    focus_first: bool
     risk: str
     continuous: str
     undo: dict | None
@@ -243,8 +242,7 @@ def _command_from(file: str, entry: dict) -> Command:
         file=file, line=entry.line, id=entry["id"], patterns=tuple(entry["patterns"]),
         action=action, params=dict(entry.get("params", {})), url_from=entry.get("url_from"),
         steps=tuple(dict(step) for step in entry.get("steps", [])),
-        when_app=entry.get("when_app"), focus_first=entry.get("focus_first", False),
-        risk=risk,
+        when_app=entry.get("when_app"), risk=risk,
         # owner, 2026-11-12: every high-risk command asks first in continuous mode (spec §3.7),
         # so a new risky command needs only `risk: high` in YAML
         continuous=entry.get("continuous", "confirm" if risk == "high" else "allow"),

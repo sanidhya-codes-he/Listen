@@ -86,7 +86,8 @@ uv run pytest tests/actions -k "volume or keys" -v
 - **`press_keys` presses only into the app in front**: if the `when_app` app is not in front, nothing
   is pressed and Listen says so; it never brings an app forward itself. Choosing between two
   commands with one sentence by the app in front (Chrome's "new tab", Terminal's "new tab") is
-  S2-02's matcher.
+  S2-02's matcher. So **`focus_first` is removed** from the schema and `Command` (owner, 2026-12-06):
+  it meant "bring the app forward first", nothing used it, and it contradicted this rule.
 - `terminal.yaml` names the app `Terminal` (Windows' name; `Windows Terminal` matched nothing).
 - Chrome commands in `browser.yaml`, in this PR: new tab (`ctrl+t`, undo `ctrl+w`), close tab
   (`ctrl+w`, undo `ctrl+shift+t`, low risk because undo reopens it), reopen tab, next tab.

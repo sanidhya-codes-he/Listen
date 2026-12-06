@@ -93,7 +93,8 @@ the names. Local data (`*.db`), logs, and voice test clips are git-ignored.
   `media.yaml`, `routines.yaml`), all loaded together.
 - Three sections: `targets` (places with per-verb URLs), `defaults` (verb -> target, e.g.
   `search: google`, `play: youtube`), `commands` (id, patterns, action, params, optional
-  `when_app`, `focus_first`, `risk`, `continuous`, `undo`).
+  `when_app`, `risk`, `continuous`, `undo`). There is no `focus_first`: Listen never brings an
+  app forward to press keys into it (owner, S2-05).
 - Validated against `shared/recipe.schema.json` on every load. **Invalid entries are skipped with
   a warning naming file and line; valid ones still load.** If a whole file cannot be parsed, the
   last good version of that file stays in use.
