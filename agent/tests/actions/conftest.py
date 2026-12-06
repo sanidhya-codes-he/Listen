@@ -32,6 +32,21 @@ class FakeSystem:
         self.windows = windows or {}
         self.calls: list[tuple] = []
         self.pid: int | None = 4321  # what launch() returns
+        self.level, self.muted = 50, False  # the speakers' master volume
+        self.front: FakeApp | None = None  # the app whose window is in front
+
+    def volume(self):
+        return self.level, self.muted
+
+    def set_volume(self, level, muted):
+        self.calls.append(("set_volume", level, muted))
+        self.level, self.muted = level, muted
+
+    def in_front(self, app):
+        return app == self.front
+
+    def press(self, modifiers, key):
+        self.calls.append(("press", modifiers, key))
 
     def open_url(self, url):
         self.calls.append(("open_url", url))
@@ -54,11 +69,12 @@ CODE = FakeApp(
     "Visual Studio Code", Path("C:/fake/Visual Studio Code.lnk"), Path("C:/fake/Code.exe"))
 CALC = FakeApp("Calculator", Path("C:/fake/Calculator.lnk"), None)  # a store app: no target
 NOTEPAD = FakeApp("Notepad", None, None, "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App")
+TERMINAL = FakeApp("Terminal", None, None, "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App")
 
 
 @pytest.fixture
 def system():
-    return FakeSystem(FakeApps(CODE, CALC, NOTEPAD))
+    return FakeSystem(FakeApps(CODE, CALC, NOTEPAD, TERMINAL))
 
 
 @pytest.fixture

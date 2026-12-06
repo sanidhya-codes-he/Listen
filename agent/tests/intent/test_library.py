@@ -32,7 +32,7 @@ def command_file(*entries):
     return "commands:\n" + "".join(entries)
 
 
-GOOD = "  - id: hello\n    patterns: [hello]\n    action: toggle_mute\n"
+GOOD = "  - id: hello\n    patterns: [hello]\n    action: set_mute\n"
 
 
 def ids(files):
@@ -74,8 +74,8 @@ def test_close_app_asks_first_in_continuous_mode_but_routines_do_not(tmp_path):
 def test_any_high_risk_command_asks_first_in_continuous_mode(tmp_path):
     # owner, 2026-11-12: confirmation follows risk, so a new risky command is only YAML
     write(tmp_path, "core.yaml", command_file(
-        "  - id: wipe\n    patterns: [wipe]\n    action: toggle_mute\n    risk: high\n",
-        "  - id: tidy\n    patterns: [tidy]\n    steps: [{action: toggle_mute}]\n    risk: high\n",
+        "  - id: wipe\n    patterns: [wipe]\n    action: set_mute\n    risk: high\n",
+        "  - id: tidy\n    patterns: [tidy]\n    steps: [{action: set_mute}]\n    risk: high\n",
         "  - id: open\n    patterns: ['close {app}']\n    action: close_app\n    risk: low\n"))
     wipe, tidy, open_ = CommandFiles(tmp_path).library.commands
     assert (wipe.continuous, tidy.continuous) == ("confirm", "confirm")
@@ -92,16 +92,25 @@ def test_a_file_overrides_the_action_defaults(tmp_path):
 
 BROKEN = {
     "unknown key": ("    acton: open_url\n", "unknown key 'acton'"),
-    "bad risk": ("    action: toggle_mute\n    risk: hgh\n", "risk: 'hgh' is not one of"),
+    "bad risk": ("    action: set_mute\n    risk: hgh\n", "risk: 'hgh' is not one of"),
     "unknown action": ("    action: run_program\n", "'run_program' is not an allowed action"),
-    "bad slot": ("    action: toggle_mute\n    when_app: x\n    patterns: ['say {thing}']\n",
+    "bad slot": ("    action: set_mute\n    when_app: x\n    patterns: ['say {thing}']\n",
                  "a slot must be {query}, {target}, {app} or {number}"),
     "press_keys without when_app": ("    action: press_keys\n", "press_keys needs 'when_app'"),
     "press_keys step without when_app": ("    steps: [{action: press_keys}]\n",
                                          "press_keys needs 'when_app'"),
-    "action and steps": ("    action: toggle_mute\n    steps: [{action: toggle_mute}]\n",
+    "action and steps": ("    action: set_mute\n    steps: [{action: set_mute}]\n",
                          "needs either 'action' or 'steps', not both"),
     "neither": ("    risk: low\n", "needs either 'action' or 'steps'"),
+    # S2-05: one gate for every place keys appear (spec §3.5)
+    "refused keys": ("    action: press_keys\n    when_app: x\n    params: {keys: win+r}\n",
+                     "keys 'win+r': 'win' is not an allowed key"),
+    "refused undo keys": ("    action: press_keys\n    when_app: x\n    params: {keys: ctrl+t}\n"
+                          "    undo: {keys: alt+f4}\n",
+                          "keys 'alt+f4': the combination is blocked"),
+    "refused routine keys": ("    when_app: x\n"
+                             "    steps: [{action: press_keys, params: {keys: c}}]\n",
+                             "keys 'c': a letter or digit without ctrl or alt would type text"),
 }
 
 

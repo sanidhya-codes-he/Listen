@@ -36,5 +36,11 @@ commands:
     params: {step: -10}
 
   - id: mute
-    patterns: ["mute", "unmute"]
-    action: toggle_mute
+    patterns: ["mute"]
+    action: set_mute
+    params: {muted: true}
+
+  - id: unmute
+    patterns: ["unmute"]
+    action: set_mute
+    params: {muted: false}     # keeps the level; at 0 it sets 10, so something is heard

@@ -50,8 +50,12 @@ cover `undo.keys` and routine steps too)
 Ducking other apps' sessions (S2-15).
 
 ## Done when
-- [ ] each refused key combination has a test
-- [ ] volume primitives return the previous level and mute state
+- [x] each refused key combination has a test
+- [x] volume primitives return the previous level and mute state
+- [x] a refused combination in `params.keys`, `undo.keys` or a routine step is a skipped entry with
+      its `file:line` at load and in `listen commands check` (tested)
+- [x] `press_keys` presses nothing when its app is not in front (tested); the volume works on a
+      worker thread (tested on real Windows)
 - [ ] manual check documented in the PR
 
 ## How to test

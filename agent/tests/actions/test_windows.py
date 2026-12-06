@@ -1,4 +1,7 @@
 # tests for the real Windows layer: why a launch failed (CI runs on Windows too)
+import subprocess
+import sys
+
 import pytest
 
 from listen_agent.actions import windows
@@ -24,3 +27,35 @@ def test_each_windows_error_code_says_why(code, message):
     assert isinstance(error, ActionError)
     assert str(error) == message
     assert isinstance(error, AppNotInstalledError) == (code in (2, 3))  # only "gone" rebuilds
+
+
+def test_the_volume_works_on_a_worker_thread():
+    # S2-16 runs actions off the main thread, after the main thread loaded pycaw: COM is then not
+    # set up on the worker (measured 2026-12-01). A fresh process, so no earlier test sets it up.
+    # Writes back the level it read, so the speakers don't change
+    probe = (
+        "import threading\n"
+        "from pycaw.pycaw import AudioUtilities\n"
+        "from listen_agent.actions.windows import WindowsSystem\n"
+        "system = WindowsSystem(None)\n"
+        "try:\n"
+        "    before = system.volume()\n"
+        "except Exception as error:\n"
+        "    print('no speakers', repr(error))\n"
+        "    raise SystemExit\n"
+        "result = []\n"
+        "def work():\n"
+        "    try:\n"
+        "        system.set_volume(*system.volume())\n"
+        "        result.append(system.volume() == before)\n"
+        "    except Exception as error:\n"
+        "        result.append(repr(error))\n"
+        "worker = threading.Thread(target=work)\n"
+        "worker.start()\n"
+        "worker.join()\n"
+        "print(result)\n"
+    )
+    out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60)
+    if out.stdout.startswith("no speakers"):
+        pytest.skip(out.stdout)  # a machine with no sound device (CI may have none)
+    assert out.stdout.strip() == "[True]", out.stdout + out.stderr

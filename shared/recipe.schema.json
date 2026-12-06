@@ -27,7 +27,7 @@
     "action": {
       "description": "The allowlist of primitives (spec §3.5): there is no 'run any program'.",
       "enum": ["open_url", "launch_app", "close_app", "set_volume", "change_volume",
-               "toggle_mute", "press_keys", "focus_app"]
+               "set_mute", "press_keys", "focus_app"]
     },
     "target": {
       "type": "object",

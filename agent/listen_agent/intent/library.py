@@ -7,6 +7,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from listen_agent.actions.keys import check_keys
+from listen_agent.actions.registry import ActionError
 from listen_agent.core.paths import COMMANDS_DIR, RECIPE_SCHEMA
 from listen_agent.core.yamlfile import YamlFileError, load_yaml
 
@@ -170,6 +172,8 @@ class CommandFiles:
                 section_line = getattr(data, "key_lines", {}).get(section, 1)  # "commands:"
                 at = f"{name}:{line or getattr(entries, 'line', 0) or section_line}"
                 errors = "; ".join(_explain(error) for error in check.iter_errors(entry))
+                if not errors and section == "commands":
+                    errors = "; ".join(_refused_keys(entry))
                 if errors:
                     problems.append(f"{at}: {label} {key!r}: {errors}")
                 elif (section, key) in where:
@@ -205,6 +209,22 @@ def check_commands(folder: Path = COMMANDS_DIR, out=print) -> int:
 
 def _count(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def _refused_keys(entry: dict) -> list[str]:
+    """S2-05's key gate on every place keys appear: press_keys, its steps, and undo."""
+    found = [entry.get("undo", {}).get("keys")]
+    found += [step.get("params", {}).get("keys") for step in [entry, *entry.get("steps", [])]
+              if step.get("action") == "press_keys"]
+    refused = []
+    for keys in found:
+        if not isinstance(keys, str):
+            continue  # missing or not text: run() refuses it by type
+        try:
+            check_keys(keys)
+        except ActionError as error:
+            refused.append(str(error))
+    return refused
 
 
 def _command_key(entry: Any, index: int) -> Any:

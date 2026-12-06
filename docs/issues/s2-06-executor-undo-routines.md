@@ -28,6 +28,11 @@ the privacy rule for failures)
   empties the slot; meta-commands never replace it; no reliable inverse -> "I can't undo that"
 - inverses: volume/mute restore exactly; `launch_app` closes the instance Listen started (by process
   id); `press_keys` only with a declared `undo: {keys: ...}`; `close_app`, `open_url` cannot be undone
+- (from S2-05, PR for #20) volume primitives return the state before them, `(level, muted)`: undo is
+  `system.set_volume(level, muted)`. `press_keys` takes `keys` and `when_app` (pass the command's
+  `when_app`), so its undo keys also press only while that app is in front. The owner decided Listen
+  never brings an app forward for `press_keys`, which conflicts with the schema's `focus_first`:
+  decide here whether `focus_first` stays (it would then be the one exception) or goes
 - `launch_app` returns the process id **or None** (store apps, or an app that hands over to a copy
   already running, like Chrome): None -> "I can't undo that". The pid may also be a launcher that
   has exited by the time of "undo": same answer, never a guess
