@@ -150,7 +150,8 @@ threshold **0.8** (tunable).
   brings an app forward for it). Keys pass one gate, in command files when they load (`params`,
   `undo` and routine steps) and again before pressing: `ctrl`, `alt`, `shift`, then exactly one
   allowed key, no `win` key; a letter or digit needs `ctrl` or `alt`, so it cannot type free text;
-  blocked even with more modifiers: `ctrl+alt+delete`, `ctrl+shift+esc`, `alt+tab`, `alt+f4`.
+  blocked even with more modifiers: `ctrl+alt+delete`, `ctrl+esc` (so `ctrl+shift+esc` too),
+  `alt+tab`, `alt+esc`, `alt+f4`.
   The AI builder's `press_keys` proposals are highlighted for approval.
 - The agent reports its primitive list and app names in each command snapshot (§6.4).
 

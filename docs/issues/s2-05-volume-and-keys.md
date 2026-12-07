@@ -82,7 +82,8 @@ uv run pytest tests/actions -k "volume or keys" -v
   one key (a letter, a digit, `f1`-`f12`, `enter`, `esc`, `tab`, `space`, `backspace`, `delete`,
   the arrows, `home`, `end`, `pageup`, `pagedown`); no `win` key at all. A letter or digit needs
   `ctrl` or `alt` (a bare `c` or `shift+c` is typing). Blocked, even with more modifiers added:
-  `ctrl+alt+delete`, `ctrl+shift+esc`, `alt+tab`, `alt+f4`.
+  `ctrl+alt+delete`, `ctrl+shift+esc`, `alt+tab`, `alt+f4` (`ctrl+esc` and `alt+esc` added in the
+  review, below).
 - **`press_keys` presses only into the app in front**: if the `when_app` app is not in front, nothing
   is pressed and Listen says so; it never brings an app forward itself. Choosing between two
   commands with one sentence by the app in front (Chrome's "new tab", Terminal's "new tab") is
@@ -91,6 +92,16 @@ uv run pytest tests/actions -k "volume or keys" -v
 - `terminal.yaml` names the app `Terminal` (Windows' name; `Windows Terminal` matched nothing).
 - Chrome commands in `browser.yaml`, in this PR: new tab (`ctrl+t`, undo `ctrl+w`), close tab
   (`ctrl+w`, undo `ctrl+shift+t`, low risk because undo reopens it), reopen tab, next tab.
+
+## Decisions (made 2026-12-07, review of PR 91)
+- **Two more blocked combinations**, by the owner's rule "the block list holds the critical ones":
+  `ctrl+esc` opens Start (what the refused `win` key does; it covers `ctrl+shift+esc`), and `alt+esc`
+  sends the front window to the back (the next keys land elsewhere, like `alt+tab`).
+- **Muting goes silent before the level changes** (unmuting still sets the level first): S2-06's
+  undo of "volume 20" said while muted at 100 is `set_volume(100, True)`, which would otherwise
+  play at 100 for a moment.
+- Left for the owner: `alt+space` (the window menu) and `ctrl+alt+arrow` (rotates the screen on
+  some graphics drivers) are still allowed.
 
 ## Learning
 Allowlists versus blocklists; why "can't type free text" matters for safety.

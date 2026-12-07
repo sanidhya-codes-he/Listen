@@ -59,3 +59,27 @@ def test_the_volume_works_on_a_worker_thread():
     if out.stdout.startswith("no speakers"):
         pytest.skip(out.stdout)  # a machine with no sound device (CI may have none)
     assert out.stdout.strip() == "[True]", out.stdout + out.stderr
+
+
+class RecordingSpeakers:
+    def __init__(self):
+        self.calls = []
+
+    def SetMasterVolumeLevelScalar(self, level, context):  # noqa: N802 (pycaw's names)
+        self.calls.append(("level", level))
+
+    def SetMute(self, muted, context):  # noqa: N802
+        self.calls.append(("mute", muted))
+
+
+@pytest.mark.parametrize(("muted", "order"), [
+    (True, [("mute", True), ("level", 1.0)]),  # muting: silent first, then the new level
+    (False, [("level", 1.0), ("mute", False)]),  # unmuting: the new level first, then sound
+])
+def test_the_speakers_are_never_loud_for_a_moment(monkeypatch, muted, order):
+    # S2-06 undoes "volume 20" said while muted at 100 with set_volume(100, True) (review of PR 91).
+    # Replaces the private _speakers (rule 3): real speakers can't show the order of two calls
+    speakers = RecordingSpeakers()
+    monkeypatch.setattr(windows, "_speakers", lambda: speakers)
+    windows.WindowsSystem(apps=None).set_volume(100, muted)
+    assert speakers.calls == order

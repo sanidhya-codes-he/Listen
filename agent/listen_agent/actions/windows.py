@@ -125,9 +125,13 @@ def _read_volume() -> tuple[int, bool]:
 
 
 def _write_volume(level: int, muted: bool) -> None:
+    # never a loud moment: muting goes silent before the level changes, unmuting comes after it
     speakers = _speakers()
-    speakers.SetMasterVolumeLevelScalar(level / 100, None)  # the level first: no loud moment
-    speakers.SetMute(muted, None)
+    if muted:
+        speakers.SetMute(True, None)
+    speakers.SetMasterVolumeLevelScalar(level / 100, None)
+    if not muted:
+        speakers.SetMute(False, None)
 
 
 def _app_id_of(pid: int) -> str:

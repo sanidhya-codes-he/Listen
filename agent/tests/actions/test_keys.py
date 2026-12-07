@@ -39,6 +39,8 @@ def test_allowed_combinations(keys, modifiers, key):
     ("alt+shift+tab", "is blocked"),
     ("alt+f4", "is blocked"),  # closes the app without close_app's confirmation
     ("ctrl+alt+f4", "is blocked"),
+    ("ctrl+esc", "is blocked"),  # opens Start, like the win key (review of PR 91)
+    ("alt+esc", "is blocked"),  # sends the window to the back, like alt+tab (review of PR 91)
 ])
 def test_refused_combinations_say_why(keys, reason):
     with pytest.raises(ActionError, match=reason):

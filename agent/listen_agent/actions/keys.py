@@ -15,7 +15,9 @@ KEYS = {
 }
 TYPING = set(string.ascii_lowercase + string.digits)  # these need ctrl or alt, or they type text
 # the block list: critical combinations made only of allowed keys; extra modifiers don't unblock
-BLOCKED = [{"ctrl", "alt", "delete"}, {"ctrl", "shift", "esc"}, {"alt", "tab"}, {"alt", "f4"}]
+# ctrl+esc opens Start (ctrl+shift+esc: Task Manager); alt+tab and alt+esc switch away from the app
+BLOCKED = [{"ctrl", "alt", "delete"}, {"ctrl", "esc"}, {"alt", "tab"}, {"alt", "esc"},
+           {"alt", "f4"}]
 
 
 def check_keys(keys: str) -> tuple[frozenset[str], str]:
