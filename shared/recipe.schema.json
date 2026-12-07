@@ -27,7 +27,7 @@
     "action": {
       "description": "The allowlist of primitives (spec §3.5): there is no 'run any program'.",
       "enum": ["open_url", "launch_app", "close_app", "set_volume", "change_volume",
-               "toggle_mute", "press_keys", "focus_app"]
+               "set_mute", "press_keys", "focus_app"]
     },
     "target": {
       "type": "object",
@@ -61,7 +61,6 @@
         "steps": {"description": "A routine (spec §3.8).", "type": "array", "minItems": 1,
                   "items": {"$ref": "#/$defs/step"}},
         "when_app": {"type": "string", "minLength": 1},
-        "focus_first": {"type": "boolean"},
         "risk": {"enum": ["low", "high"]},
         "continuous": {"enum": ["allow", "confirm", "block"]},
         "undo": {

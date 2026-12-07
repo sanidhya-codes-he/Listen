@@ -7,7 +7,7 @@ from jsonschema import Draft202012Validator
 from listen_agent.core.paths import RECIPE_SCHEMA
 
 # spec §3.5, written out here on purpose: the schema must match the spec, not itself
-ALLOWLIST = ["open_url", "launch_app", "close_app", "set_volume", "change_volume", "toggle_mute",
+ALLOWLIST = ["open_url", "launch_app", "close_app", "set_volume", "change_volume", "set_mute",
              "press_keys", "focus_app"]
 
 

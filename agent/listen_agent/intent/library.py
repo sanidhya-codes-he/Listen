@@ -7,6 +7,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from listen_agent.actions.keys import check_keys
+from listen_agent.actions.registry import ActionError
 from listen_agent.core.paths import COMMANDS_DIR, RECIPE_SCHEMA
 from listen_agent.core.yamlfile import YamlFileError, load_yaml
 
@@ -24,7 +26,6 @@ class Command:
     url_from: str | None
     steps: tuple[dict, ...]
     when_app: str | None
-    focus_first: bool
     risk: str
     continuous: str
     undo: dict | None
@@ -170,6 +171,8 @@ class CommandFiles:
                 section_line = getattr(data, "key_lines", {}).get(section, 1)  # "commands:"
                 at = f"{name}:{line or getattr(entries, 'line', 0) or section_line}"
                 errors = "; ".join(_explain(error) for error in check.iter_errors(entry))
+                if not errors and section == "commands":
+                    errors = "; ".join(_refused_keys(entry))
                 if errors:
                     problems.append(f"{at}: {label} {key!r}: {errors}")
                 elif (section, key) in where:
@@ -207,6 +210,22 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
+def _refused_keys(entry: dict) -> list[str]:
+    """S2-05's key gate on every place keys appear: press_keys, its steps, and undo."""
+    found = [entry.get("undo", {}).get("keys")]
+    found += [step.get("params", {}).get("keys") for step in [entry, *entry.get("steps", [])]
+              if step.get("action") == "press_keys"]
+    refused = []
+    for keys in found:
+        if not isinstance(keys, str):
+            continue  # missing or not text: run() refuses it by type
+        try:
+            check_keys(keys)
+        except ActionError as error:
+            refused.append(str(error))
+    return refused
+
+
 def _command_key(entry: Any, index: int) -> Any:
     # its id, or its position when it has none (the schema then reports the missing id)
     return entry.get("id", f"#{index + 1}") if isinstance(entry, dict) else f"#{index + 1}"
@@ -223,8 +242,7 @@ def _command_from(file: str, entry: dict) -> Command:
         file=file, line=entry.line, id=entry["id"], patterns=tuple(entry["patterns"]),
         action=action, params=dict(entry.get("params", {})), url_from=entry.get("url_from"),
         steps=tuple(dict(step) for step in entry.get("steps", [])),
-        when_app=entry.get("when_app"), focus_first=entry.get("focus_first", False),
-        risk=risk,
+        when_app=entry.get("when_app"), risk=risk,
         # owner, 2026-11-12: every high-risk command asks first in continuous mode (spec §3.7),
         # so a new risky command needs only `risk: high` in YAML
         continuous=entry.get("continuous", "confirm" if risk == "high" else "allow"),

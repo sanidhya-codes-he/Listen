@@ -1,10 +1,12 @@
 # windows: the real system calls behind the primitives (tests use FakeSystem instead)
 import ctypes
 import os
+from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
+from listen_agent.actions.keys import KEYS, MODIFIERS
 from listen_agent.actions.registry import ActionError, AppNotInstalledError
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -32,6 +34,10 @@ _kernel32.QueryFullProcessImageNameW.argtypes = [
 _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 _kernel32.GetProcessId.argtypes = [wintypes.HANDLE]
 _kernel32.GetProcessId.restype = wintypes.DWORD
+_user32.GetForegroundWindow.restype = wintypes.HWND
+_kernel32.GetApplicationUserModelId.argtypes = [
+    wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32), wintypes.LPWSTR]
+_kernel32.GetApplicationUserModelId.restype = ctypes.c_long  # 0, or an error code
 _ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
 _ole32.CoInitializeEx.restype = ctypes.c_long  # an HRESULT: below 0 means it failed
 
@@ -39,6 +45,10 @@ _GW_OWNER, _WM_CLOSE, _SW_RESTORE = 4, 0x0010, 9
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _SEE_MASK_NOCLOSEPROCESS, _SEE_MASK_FLAG_NO_UI, _SW_SHOWNORMAL = 0x40, 0x400, 1
 _COINIT_APARTMENTTHREADED, _COINIT_DISABLE_OLE1DDE = 0x2, 0x4
+_APP_ID_MAX = 130  # APPLICATION_USER_MODEL_ID_MAX_LENGTH
+_INPUT_KEYBOARD, _KEYEVENTF_EXTENDEDKEY, _KEYEVENTF_KEYUP = 1, 0x1, 0x2
+# the extended block (arrows, Home, ...): without the flag Windows reads them as the number pad
+_EXTENDED = {"delete", "left", "up", "right", "down", "home", "end", "pageup", "pagedown"}
 # the desktop and the taskbar belong to explorer.exe too; closing "File Explorer" must spare them
 _SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
 
@@ -54,6 +64,27 @@ class _ShellExecuteInfo(ctypes.Structure):  # SHELLEXECUTEINFOW
     ]
 
 
+class _KeyInput(ctypes.Structure):  # KEYBDINPUT
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _MouseInput(ctypes.Structure):  # MOUSEINPUT: the largest kind, so INPUT has Windows' size
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _Input(ctypes.Structure):  # INPUT
+    class _Kinds(ctypes.Union):
+        _fields_ = [("ki", _KeyInput), ("mi", _MouseInput)]
+
+    _anonymous_ = ("kinds",)
+    _fields_ = [("type", wintypes.DWORD), ("kinds", _Kinds)]
+
+
+_user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_Input), ctypes.c_int]
+_user32.SendInput.restype = wintypes.UINT
 _shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_ShellExecuteInfo)]
 _shell32.ShellExecuteExW.restype = wintypes.BOOL
 
@@ -67,6 +98,55 @@ def launch_error(code: int) -> ActionError:
     if code == 1223:  # the admin prompt was answered "No"
         return ActionError("starting the app was cancelled")
     return ActionError("the app could not be started")
+
+
+@contextmanager
+def _com():
+    # Microsoft: each thread switches COM on before using it; Listen's worker threads don't have it
+    # (S2-20, and pycaw measured in S2-05). Shell extensions and pycaw both need it
+    result = _ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE)
+    try:
+        yield
+    finally:
+        if result >= 0:
+            _ole32.CoUninitialize()
+
+
+def _speakers():
+    from pycaw.pycaw import AudioUtilities  # Windows only: tests with FakeSystem never load it
+
+    return AudioUtilities.GetSpeakers().EndpointVolume
+
+
+def _read_volume() -> tuple[int, bool]:
+    # its own function, so pycaw's objects are released before COM is switched off
+    speakers = _speakers()
+    return round(speakers.GetMasterVolumeLevelScalar() * 100), bool(speakers.GetMute())
+
+
+def _write_volume(level: int, muted: bool) -> None:
+    # never a loud moment: muting goes silent before the level changes, unmuting comes after it
+    speakers = _speakers()
+    if muted:
+        speakers.SetMute(True, None)
+    speakers.SetMasterVolumeLevelScalar(level / 100, None)
+    if not muted:
+        speakers.SetMute(False, None)
+
+
+def _app_id_of(pid: int) -> str:
+    # the AppUserModelID of a store app's process, or "" for every other program
+    handle = _kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return ""
+    try:
+        size = ctypes.c_uint32(_APP_ID_MAX)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if _kernel32.GetApplicationUserModelId(handle, ctypes.byref(size), buffer):
+            return ""
+        return buffer.value
+    finally:
+        _kernel32.CloseHandle(handle)
 
 
 def _program_of(pid: int) -> str:
@@ -104,14 +184,9 @@ class WindowsSystem:
         info = _ShellExecuteInfo(cbSize=ctypes.sizeof(_ShellExecuteInfo),
                                  fMask=_SEE_MASK_NOCLOSEPROCESS | _SEE_MASK_FLAG_NO_UI,
                                  lpFile=str(shortcut), nShow=_SW_SHOWNORMAL)
-        # Microsoft: initialise COM first, shortcuts may be handled by COM shell extensions
-        com = _ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE)
-        try:
+        with _com():  # Microsoft: shortcuts may be handled by COM shell extensions
             started = _shell32.ShellExecuteExW(ctypes.byref(info))
             code = ctypes.get_last_error()  # read at once: the next Windows call may overwrite it
-        finally:
-            if com >= 0:
-                _ole32.CoUninitialize()
         if not started:
             raise launch_error(code)
         if not info.hProcess:
@@ -120,6 +195,37 @@ class WindowsSystem:
             return _kernel32.GetProcessId(info.hProcess) or None
         finally:
             _kernel32.CloseHandle(info.hProcess)
+
+    def volume(self) -> tuple[int, bool]:
+        """The master volume (0-100) and whether it is muted."""
+        with _com():
+            return _read_volume()
+
+    def set_volume(self, level: int, muted: bool) -> None:
+        with _com():
+            _write_volume(level, muted)
+
+    def in_front(self, app: Any) -> bool:
+        """Whether the window in front is this app's: a store app by its id, others by path."""
+        window = _user32.GetForegroundWindow()
+        if not window:
+            return False
+        pid = wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        if app.app_id:
+            return _app_id_of(pid.value) == app.app_id
+        return app.target is not None and _program_of(pid.value) == os.path.normcase(app.target)
+
+    def press(self, modifiers: frozenset[str], key: str) -> None:
+        # like fingers: the modifiers down, the key down and up, then the modifiers up in reverse
+        codes = [(MODIFIERS[name], 0) for name in sorted(modifiers)]
+        codes.append((KEYS[key], _KEYEVENTF_EXTENDEDKEY if key in _EXTENDED else 0))
+        events = codes + [(code, flags | _KEYEVENTF_KEYUP) for code, flags in reversed(codes)]
+        inputs = (_Input * len(events))(*(
+            _Input(type=_INPUT_KEYBOARD, ki=_KeyInput(wVk=code, dwFlags=flags))
+            for code, flags in events))
+        if _user32.SendInput(len(inputs), inputs, ctypes.sizeof(_Input)) != len(inputs):
+            raise ActionError("Windows did not take the key presses")
 
     def windows_of(self, program: Path) -> list[int]:
         """Visible top-level windows whose process runs this program."""

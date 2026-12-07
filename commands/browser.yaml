@@ -33,3 +33,31 @@ commands:
     patterns: ["open {target}", "go to {target}"]
     action: open_url
     url_from: home
+
+  # Chrome's tab keys: pressed only while Chrome is in front. Terminal has a "new tab" too: the
+  # app in front decides which one runs (S2-02)
+  - id: chrome_new_tab
+    patterns: ["new tab", "open a new tab"]
+    action: press_keys
+    when_app: Google Chrome
+    params: {keys: "ctrl+t"}
+    undo: {keys: "ctrl+w"}
+
+  - id: chrome_close_tab
+    patterns: ["close tab", "close this tab"]
+    action: press_keys
+    when_app: Google Chrome
+    params: {keys: "ctrl+w"}
+    undo: {keys: "ctrl+shift+t"}   # reopens it, so no question first (owner, 2026-12-06)
+
+  - id: chrome_reopen_tab
+    patterns: ["reopen tab", "reopen the tab"]
+    action: press_keys
+    when_app: Google Chrome
+    params: {keys: "ctrl+shift+t"}
+
+  - id: chrome_next_tab
+    patterns: ["next tab"]
+    action: press_keys
+    when_app: Google Chrome
+    params: {keys: "ctrl+tab"}

@@ -41,6 +41,11 @@ assume, three promises handed over by the review, `commands try` goes next to `c
     primitive's param of the same name (`launch_app` takes `app`, `open_url` takes `url`, built from
     the target's URL and `{query}`); `core.yaml` writes no `params` for `open`, `focus`, `close`.
     Check the real names against `list_primitives()` and S2-05's `set_volume` when you start.
+    (S2-05) `set_volume` takes `level`, so "volume {number}" needs `{number}` to reach `level`;
+    `change_volume` (`step`) and `set_mute` (`muted`) get theirs from the file's `params`;
+    `press_keys` takes `keys` from `params` and `when_app` from the command
+  - (S2-05) "new tab" and "next tab" are now in both `terminal.yaml` and `browser.yaml` (Chrome):
+    the app in front picks one (§3.3 rule 4); with neither in front, no command runs (the owner)
   - **handed over by the S2-01 review**: (1) a command whose `params` or `url_from` need a slot its
     patterns lack (a missing `{target}` is filled from `defaults`, so only the matcher knows) is
     reported, not guessed; (2) a pattern with no literal word (only slots or spaces passes the

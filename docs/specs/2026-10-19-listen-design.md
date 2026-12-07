@@ -93,7 +93,8 @@ the names. Local data (`*.db`), logs, and voice test clips are git-ignored.
   `media.yaml`, `routines.yaml`), all loaded together.
 - Three sections: `targets` (places with per-verb URLs), `defaults` (verb -> target, e.g.
   `search: google`, `play: youtube`), `commands` (id, patterns, action, params, optional
-  `when_app`, `focus_first`, `risk`, `continuous`, `undo`).
+  `when_app`, `risk`, `continuous`, `undo`). There is no `focus_first`: Listen never brings an
+  app forward to press keys into it (owner, S2-05).
 - Validated against `shared/recipe.schema.json` on every load. **Invalid entries are skipped with
   a warning naming file and line; valid ones still load.** If a whole file cannot be parsed, the
   last good version of that file stays in use.
@@ -136,14 +137,22 @@ threshold **0.8** (tunable).
 ### 3.5 Action primitives (an allowlist)
 
 `open_url`, `launch_app`, `close_app` (polite close, like clicking X), `set_volume`,
-`change_volume`, `toggle_mute`, `press_keys`, `focus_app`.
+`change_volume`, `set_mute`, `press_keys`, `focus_app`.
 
 - Primitives live one per file in `listen_agent/actions/primitives/`, registered with an
   `@primitive(name, params=...)` decorator; all files in the folder are imported at start-up.
 - There is **no** "run any program" primitive.
-- `press_keys` **requires** `when_app`, refuses system combinations (`win+r`, `win+x`,
-  `ctrl+alt+del`), and cannot type free text. The AI builder's `press_keys` proposals are
-  highlighted for approval.
+- Volume (the master volume, 0-100): every volume primitive returns the state before it,
+  `(level, muted)`, for exact undo. `set_volume` outside 0-100 changes nothing; inside, it also
+  unmutes. `change_volume` halves its step above 80 and stops at 0 and 100; up unmutes, down does
+  not. `set_mute`: mute, or unmute keeping the level (10 if the level is 0).
+- `press_keys` **requires** `when_app` and presses only while that app is in front (Listen never
+  brings an app forward for it). Keys pass one gate, in command files when they load (`params`,
+  `undo` and routine steps) and again before pressing: `ctrl`, `alt`, `shift`, then exactly one
+  allowed key, no `win` key; a letter or digit needs `ctrl` or `alt`, so it cannot type free text;
+  blocked even with more modifiers: `ctrl+alt+delete`, `ctrl+esc` (so `ctrl+shift+esc` too),
+  `alt+tab`, `alt+esc`, `alt+f4`.
+  The AI builder's `press_keys` proposals are highlighted for approval.
 - The agent reports its primitive list and app names in each command snapshot (§6.4).
 
 ### 3.6 Confidence thresholds and risk
