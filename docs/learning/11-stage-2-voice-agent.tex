@@ -50,7 +50,7 @@
 while the lessons are fresh, and the stage's last issue (S2-19) polishes the whole. Each section
 is taught from zero: the problem first, then the idea, an analogy and where it stops being true,
 the real code and real output, the usual mistakes, and a quick check (answers at the end). So far
-it covers eleven issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01 and S2-20.
+it covers twelve issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01, S2-20 and S2-05.
 \end{abstract}
 
 \tableofcontents
@@ -1016,6 +1016,244 @@ afterwards?
 \end{quickcheck}
 
 % =====================================================================
+\section{S2-05: volume and key presses}
+\subsection{The problem}
+Two of the most common voice commands are ``louder'' and ``new tab''. Louder is easy to get
+\emph{wrong} in small ways: does ``louder'' at 95 go to 105? Does ``unmute'' ever \emph{mute}? The
+second is dangerous: \texttt{press\_keys} makes Listen press keys \emph{as if the owner typed them},
+and a key press can do almost anything (\texttt{Win+R} opens a box that starts any program;
+\texttt{Alt+F4} closes the app without asking). The issue says it plainly: its limits are ``part of
+the design, not an afterthought''.
+
+\subsection{The idea: a guest list, then a never list}
+The key gate answers one question, ``may Listen press this?'', with two lists, in this order:
+\begin{enumerate}[itemsep=1pt]
+  \item The \textbf{allow list} (what is permitted at all): any of \texttt{ctrl}, \texttt{alt},
+        \texttt{shift}, then \emph{exactly one} key (a letter, a digit, \texttt{f1}--\texttt{f12},
+        \texttt{enter}, the arrows, \ldots). There is no \texttt{win} key. Anything else is refused.
+  \item The \textbf{block list} (permitted keys that are dangerous \emph{together}):
+        \texttt{ctrl+alt+delete}, \texttt{ctrl+esc}, \texttt{alt+tab}, \texttt{alt+esc},
+        \texttt{alt+f4}. Adding more modifiers does not unblock them.
+\end{enumerate}
+\noindent A third rule closes the last gap: a letter or digit needs \texttt{ctrl} or \texttt{alt}.
+Without that, \texttt{press\_keys} with the key \texttt{c} would \emph{type} a ``c'' into whatever is
+in front, and a list of such presses is free text. This is what the issue's Learning section
+means by ``why `can't type free text' matters''.
+
+\begin{analogy}
+A venue has a guest list (only people on it get in) and, as well, a short list of people who are
+never let in, even if they bring a friend on the list. \emph{Where it breaks:} a venue checks
+\emph{people}; the gate checks \emph{combinations}, so \texttt{alt+f4} is refused although
+\texttt{alt} and \texttt{f4} are each on the guest list. That is why both lists are needed: the
+allow list cannot see danger that only appears when two good keys meet.
+\end{analogy}
+
+\subsection{The code: one function, one list}
+Everything lives in \texttt{actions/keys.py}. The allow list holds each key's Windows code too, so
+\emph{checking} and \emph{pressing} read the same list and cannot drift apart:
+\begin{lstlisting}[language=Python]
+MODIFIERS = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10}  # no "win": it opens system tools
+KEYS = {
+    **{letter: ord(letter.upper()) for letter in string.ascii_lowercase},
+    ...
+    "enter": 0x0D, "esc": 0x1B, "tab": 0x09, ...
+}
+TYPING = set(string.ascii_lowercase + string.digits)  # these need ctrl or alt, or they type text
+BLOCKED = [{"ctrl", "alt", "delete"}, {"ctrl", "esc"}, {"alt", "tab"}, {"alt", "esc"},
+           {"alt", "f4"}]
+\end{lstlisting}
+\noindent The check is a series of refusals, the first that fits wins, and each message says why:
+\begin{lstlisting}[language=Python]
+*modifiers, key = (part.strip() for part in keys.lower().split("+"))
+...
+if key in TYPING and not {"ctrl", "alt"} & set(modifiers):
+    raise ActionError(f"keys {keys!r}: a letter or digit without ctrl or alt would type text")
+if any(blocked <= {*modifiers, key} for blocked in BLOCKED):
+    raise ActionError(f"keys {keys!r}: the combination is blocked (a system shortcut)")
+return frozenset(modifiers), key
+\end{lstlisting}
+\noindent \texttt{*modifiers, key = \ldots} puts the last part in \texttt{key} and everything
+before it in the list. The block test is the clever line: \texttt{blocked <= \{...\}} asks ``is
+every key of this blocked set among the pressed keys?'' (``is a subset of''). So extra modifiers
+cannot sneak past. Inputs traced (all but \texttt{shift+tab} are in the tests):
+\begin{center}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{keys} & \textbf{result} & \textbf{why} \\
+\midrule
+\texttt{ctrl+shift+t} & allowed & ctrl, shift are modifiers; \texttt{t} is a known key and \texttt{ctrl} is held \\
+\texttt{shift+tab} & allowed & \texttt{tab} is not a typing key, and no blocked set fits \\
+\texttt{win+r} & refused & \texttt{'win' is not an allowed key} \\
+\texttt{ctrl+t+w} & refused & the split gives modifiers \texttt{[ctrl, t]}: \texttt{'t' is not an allowed key} \\
+\texttt{shift+c} & refused & \texttt{c} types text: \texttt{shift} is not \texttt{ctrl} or \texttt{alt} \\
+\texttt{alt+shift+tab} & refused & \texttt{\{alt, tab\}} is inside \texttt{\{alt, shift, tab\}}: blocked \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent The same function runs in \emph{two} places. When \texttt{CommandFiles} loads a YAML file,
+\texttt{\_refused\_keys} runs it on \texttt{params.keys}, \texttt{undo.keys} and every
+\texttt{press\_keys} routine step (S2-01's schema only checked that \texttt{when\_app} exists), so a
+bad combination becomes a skipped entry with its file and line, here from the owner's manual check
+with \texttt{keys: "win+r"} added to a copy of \texttt{terminal.yaml}:
+\begin{lstlisting}
+terminal.yaml:25: command 'test_run_box': keys 'win+r': 'win' is not an allowed key
+\end{lstlisting}
+\noindent \texttt{listen commands check} exits with code 1. And \texttt{press\_keys} calls it
+again just before pressing, because a primitive must not trust that its caller checked.
+
+\subsection{Keys only into the app in front}
+\texttt{press\_keys} takes \texttt{keys} and \texttt{when\_app}:
+\begin{lstlisting}[language=Python]
+modifiers, key = check_keys(keys)
+# the owner (2026-12-06): keys go only where they were meant; Listen never switches apps
+if not system.in_front(installed_app(system, when_app)):
+    raise ActionError("that app isn't in front, so no keys were pressed")
+system.press(modifiers, key)
+\end{lstlisting}
+\noindent This was the owner's decision in step 3: \emph{Listen never brings an app forward}. The
+older design had a \texttt{focus\_first} flag meaning ``bring the app forward, then press''. Nothing
+used it and it contradicted the new rule (and with two ``new tab'' commands and neither app in
+front, nothing could decide which app to bring forward), so the owner had it \textbf{removed} from the schema, the \texttt{Command} class and the
+spec. One consequence: Chrome and Terminal both have a ``new tab'', and the app in front decides
+which command runs (S2-02's matcher; with neither in front, nothing runs).
+
+How does Windows say which app is in front? \texttt{in\_front} asks for the foreground window's
+process, then compares: a store app by its AppUserModelID (S2-20's id, via
+\texttt{GetApplicationUserModelId}), any other app by its program path. Measured on the owner's
+laptop before deciding: Terminal's window gives \texttt{Microsoft.WindowsTerminal\_8wekyb3d8bbwe!App},
+which is exactly the id in the app index. Also found by measuring: Windows' own name for the app is
+\texttt{Terminal}, so \texttt{terminal.yaml} had said \texttt{when\_app: Windows Terminal} and that
+matched \emph{nothing} in the index. It was fixed in this PR.
+
+The pressing itself, \texttt{SendInput}, is built ``like fingers'': modifiers down, the key down and
+up, the modifiers up in reverse order. The arrows, Home, End and the others get a special
+``extended key'' flag, because without it Windows reads them as the number pad's keys.
+
+\subsection{Volume: rules the owner set}
+The volume primitives are three small files. Each \emph{returns the state before it},
+\texttt{(level, muted)}, so that S2-06's undo can put it back exactly. The owner chose these
+behaviours (1 to 6 December):
+\begin{itemize}[itemsep=1pt]
+  \item \texttt{set\_volume} with a level outside 0--100 changes nothing and logs
+        \texttt{volume out of range, skipped}, \emph{without the number}: it was spoken, and S2-04's
+        rule is that spoken words never go into messages. A level inside the range also unmutes
+        (the owner: ``volume 40'' unmutes, ``quieter'' does not).
+  \item \texttt{change\_volume} halves its step above 80, so loud gets louder gently; ``louder''
+        unmutes, ``quieter'' leaves a muted volume muted.
+  \item \texttt{set\_mute} replaces \texttt{toggle\_mute}, because with a toggle the word
+        ``unmute'' could \emph{mute}. ``Unmute'' keeps the level, unless the level is 0: then 10,
+        so something is heard.
+\end{itemize}
+\noindent The code for the second is five lines:
+\begin{lstlisting}[language=Python]
+before = level, muted = system.volume()
+if level > FINE_ABOVE:        # 80
+    step = int(step / 2)      # toward 0 both ways: 10 -> 5, -10 -> -5
+system.set_volume(min(100, max(0, level + step)), muted=muted and step < 0)
+return before
+\end{lstlisting}
+\noindent \texttt{min(100, max(0, \ldots))} is the stop at both ends, and
+\texttt{muted and step < 0} keeps a muted volume muted only for ``quieter''. The owner's table,
+which is also the test's (\texttt{step} is 10 or $-10$ in \texttt{core.yaml}):
+\begin{center}
+\begin{tabular}{r r r l}
+\toprule
+\textbf{level} & \textbf{louder} & \textbf{quieter} & \textbf{why} \\
+\midrule
+50 & 60 & 40 & the full step \\
+80 & 90 & 70 & 80 is not \emph{above} 80 \\
+81 & 86 & 76 & halved: $\pm 5$ \\
+95 & 100 & 90 & louder stops at 100 \\
+100 & 100 & 95 & \\
+5 & 15 & 0 & quieter stops at 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent \texttt{set\_mute} is one line, and the tricky part is its condition
+\texttt{level if muted or level else UNMUTE\_LEVEL}: when muting, or when the level is not 0,
+keep the level; only ``unmute at 0'' uses 10.
+
+\subsection{COM again, and a restructuring}
+Reading the volume uses \textbf{pycaw}, a new dependency (Windows only; it brings \texttt{comtypes}
+and \texttt{psutil}). It is imported \emph{inside} \texttt{\_speakers()}, so tests that use
+\texttt{FakeSystem} never load it. It talks to Windows through COM, which S2-20 already taught: each
+worker thread must switch COM on itself, or pycaw fails with \texttt{CoInitialize has not been
+called}. It was measured again here before any code (1 December). Rather than copy S2-20's
+\texttt{CoInitializeEx}/\texttt{CoUninitialize} set-up into the volume code, \texttt{launch()}'s set-up
+moved into one helper, which both now use:
+\begin{lstlisting}[language=Python]
+@contextmanager
+def _com():
+    result = _ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE)
+    try:
+        yield
+    finally:
+        if result >= 0:
+            _ole32.CoUninitialize()
+\end{lstlisting}
+\noindent \texttt{with \_com():} switches COM on at the top of the block and always off at the end,
+even after an error. The PR calls this the CODING\_STANDARDS rule-2 restructuring: two copies would
+drift apart. A smaller detail: \texttt{\_read\_volume} is its \emph{own} function so that pycaw's
+objects are released when it returns, before COM is switched off.
+
+\subsection{What went wrong, and how it was caught}
+\begin{caution}
+\textbf{Two combinations got through the gate.} The review of the PR (7 December) found that
+\texttt{ctrl+esc} (it opens the Start menu, what the refused \texttt{win} key does) and
+\texttt{alt+esc} (it sends the window in front to the back, so the next keys land elsewhere, like
+\texttt{alt+tab}) were both allowed: each is made only of allowed keys, which is exactly what the
+allow list cannot see. The owner's rule is ``the block list holds the critical ones''. Each was
+added with a test that failed first (the tests carry the note ``review of PR 91''). Because the
+block test is a subset test, \texttt{ctrl+esc} also covers \texttt{ctrl+shift+esc}, Task Manager.
+The review also left two on purpose: \texttt{alt+space} and \texttt{ctrl+alt+arrow} are still
+allowed, and the owner has not yet decided.
+\end{caution}
+
+\begin{caution}
+\textbf{A moment at full volume.} S2-06's undo of ``volume 20'', said while muted at 100, is
+\texttt{set\_volume(100, True)}. Setting the level \emph{then} muting would play
+at 100 for a moment, so the review asked for the order to change. Now \texttt{\_write\_volume} mutes first when muting, and unmutes last
+when unmuting:
+\begin{lstlisting}[language=Python]
+if muted:
+    speakers.SetMute(True, None)
+speakers.SetMasterVolumeLevelScalar(level / 100, None)
+if not muted:
+    speakers.SetMute(False, None)
+\end{lstlisting}
+Real speakers cannot show the order of two calls, so the test replaces \texttt{\_speakers} with a
+recorder and checks the calls: \texttt{[mute, level]} when muting, \texttt{[level, mute]} when not.
+\end{caution}
+
+\begin{caution}
+\textbf{A test that could not fail.} The PR broke the code on purpose, 17 times, one per rule,
+checking each time that the break was really applied (S2-20's lesson: its first round changed
+nothing, so every test ``passed''). The first round missed one:
+\texttt{set\_mute} returning the state \emph{after} instead of before. The test muted a volume that
+was \emph{already} muted, so before and after were equal and nothing could tell them apart. The
+test now \emph{unmutes} a muted volume, and all 17 breaks are caught. Also like S2-20, the
+worker-thread test runs in a fresh process, and writes back the level it read so the speakers do
+not change; with no sound device it is skipped (CI had one skipped).
+\end{caution}
+
+\subsection{What it does not do}
+The PR lists its limits, and they are worth knowing. Calculator and the other apps that live inside
+Windows' host window cannot be recognised as ``in front'', so \texttt{press\_keys} refuses them.
+\texttt{SendInput} cannot press into an app running as administrator, and Windows does not say so:
+the keys are lost without an error. On many non-US keyboards \texttt{ctrl+alt} acts as AltGr, so
+\texttt{ctrl+alt+e} can type one character such as \texttt{\texteuro} (one character, never free text).
+Chrome's installed web apps also run \texttt{chrome.exe}, so ``close tab'' there closes the app's
+window. Wiring \texttt{\{number\}} to \texttt{level} is S2-02's job. Manual check on the owner's
+laptop (6 December): Terminal in front gave a new tab, Chrome in front pressed \texttt{ctrl+t}, and
+with Notepad in front nothing was pressed; 11 volume steps on the real speakers matched the table.
+
+\begin{quickcheck}{11}
+(a) Which of \texttt{shift+tab}, \texttt{alt+shift+tab}, \texttt{ctrl+alt+f4} and \texttt{c} does
+the gate refuse, and for which rule each? (b) The volume is 85 and muted. You say ``quieter''. What
+is the volume afterwards, is it muted, and what does the primitive return?
+\end{quickcheck}
+
+% =====================================================================
 \section{Key takeaways so far}
 \begin{center}
 \renewcommand{\arraystretch}{1.2}
@@ -1034,6 +1272,7 @@ S2-03 & test a threshold with values just under it; refuse rather than guess wro
 S2-04 & a menu of allowed actions; apps by name only; errors never quote what was said \\
 S2-01 & commands are data checked at the edge: skip the bad entry, keep the last good file; confirmation follows \texttt{risk}, set in YAML \\
 S2-20 & start a store app by its id; the first entry for a name wins, so order decides; Windows says why a launch failed in a number, and only ``gone'' rebuilds \\
+S2-05 & an allow list says what is permitted, a block list catches good keys that are bad together; keys go only into the app in front; set the state, never toggle it, and return the old one \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1078,6 +1317,12 @@ S2-20 & start a store app by its id; the first entry for a name wins, so order d
         \texttt{launch\_error} turns into \texttt{AppNotInstalledError}. The index still lists
         Spotify: it is a snapshot, and S2-20 only raises the error; S2-16 will rebuild it once on
         that error.
+  \item (a) \texttt{shift+tab} is allowed (\texttt{tab} is not a typing key and no blocked set
+        fits). \texttt{alt+shift+tab} is refused by the block list, because \texttt{\{alt, tab\}}
+        is inside it; \texttt{ctrl+alt+f4} likewise through \texttt{\{alt, f4\}}. \texttt{c} is
+        refused by the typing rule: a letter needs \texttt{ctrl} or \texttt{alt}. (b) The step
+        $-10$ is halved above 80 to $-5$, so the volume is 80; ``quieter'' does not unmute, so it
+        stays muted. The primitive returns the state \emph{before}: \texttt{(85, True)}.
 \end{enumerate}
 
 \end{document}
