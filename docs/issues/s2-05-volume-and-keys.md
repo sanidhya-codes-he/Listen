@@ -100,8 +100,8 @@ uv run pytest tests/actions -k "volume or keys" -v
 - **Muting goes silent before the level changes** (unmuting still sets the level first): S2-06's
   undo of "volume 20" said while muted at 100 is `set_volume(100, True)`, which would otherwise
   play at 100 for a moment.
-- Left for the owner: `alt+space` (the window menu) and `ctrl+alt+arrow` (rotates the screen on
-  some graphics drivers) are still allowed.
+- `alt+space` (the window menu) and `ctrl+alt+arrow` (rotates the screen on some graphics drivers)
+  stay allowed (owner, 2026-12-07).
 
 ## Learning
 Allowlists versus blocklists; why "can't type free text" matters for safety.
