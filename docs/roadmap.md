@@ -11,7 +11,7 @@ every issue's state from GitHub, updates the status table and the ready line, an
 after a major issue merges, its dependents' files are refreshed.
 
 ## Ready to start now
-Everything these depend on is done: S2-02, S2-05, S2-09, S2-13, S2-15. On the critical path: S2-09.
+Everything these depend on is done: S2-02, S2-06, S2-09, S2-13, S2-15. On the critical path: S2-09.
 
 ## The flowchart
 
@@ -37,7 +37,7 @@ Fill in the GitHub number after `gh issue create`; `draw_flowchart.py` keeps the
 | S2-02 | Normaliser and matcher | S2-01 | [s2-02-matcher.md](issues/s2-02-matcher.md) | #17 | todo |
 | S2-03 | App index from the Start Menu | S1 | [s2-03-app-index.md](issues/s2-03-app-index.md) | #18 | done (#79) |
 | S2-04 | Primitive registry and app/URL primitives | S1 | [s2-04-primitives.md](issues/s2-04-primitives.md) | #19 | done (#80) |
-| S2-05 | Volume and key primitives | S2-04 | [s2-05-volume-and-keys.md](issues/s2-05-volume-and-keys.md) | #20 | todo |
+| S2-05 | Volume and key primitives | S2-04 | [s2-05-volume-and-keys.md](issues/s2-05-volume-and-keys.md) | #20 | done (#91) |
 | S2-06 | Executor, undo and routines | S2-04, S2-05 | [s2-06-executor-undo-routines.md](issues/s2-06-executor-undo-routines.md) | #21 | todo |
 | S2-07 | Confidence thresholds, risk and continuous-mode guardrails | S2-02 | [s2-07-thresholds.md](issues/s2-07-thresholds.md) | #22 | todo |
 | S2-08 | Switch from pip + venv to uv | M1 | [s2-08-switch-to-uv.md](issues/s2-08-switch-to-uv.md) | #23 | done (#69) |
