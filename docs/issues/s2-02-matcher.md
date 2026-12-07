@@ -6,7 +6,7 @@
 | Depends on | S2-01 |
 | Labels | stage-2, agent |
 | Spec | §3.2 (slots), §3.3 (matching), Doc 03 |
-| Status | todo |
+| Status | in progress |
 
 ## Goal
 A **pure function** turns a sentence into the best matching command with its filled slots, or a
@@ -73,6 +73,27 @@ cd agent
 uv run pytest -k "normalise or matcher" -v
 uv run listen commands try "please open vs code"
 ```
+
+## Decisions (made 2026-12-07, step 3 with the owner)
+- **A slot reaches a param of the same name**; when the names differ, the command file says so with
+  the slot in its `params`: `volume_set` gets `params: {level: "{number}"}` (`set_volume` takes
+  `level`, and a slot named `number` is refused: `set_volume: missing ['level'], unexpected
+  ['number']`). Chosen over renaming the param (a vague name) or a hidden rename table in the
+  matcher (a rule nobody sees in the files)
+- **Wake word**: "hey jarvis" or "jarvis" is removed only at the start of the sentence
+- **Filler**, removed only as whole words at the very start or end, repeated until none is left
+  (in the middle it stays: "play hey jude"): at the start `please`, `can you`, `could you`,
+  `would you`, `hey`; at the end `please`, `for me`
+- **Numbers**: digits, or number words from zero to one hundred
+- **"open youtube" opens the website**: `{app}` takes only apps (the index or an alias); the spec's
+  "a target name opens its `home` URL" is deleted (§3.2), because `browser.yaml`'s `open {target}`
+  already does it and wins on file order
+- **A pattern with no literal word** (`"{query}"` alone) is refused when the files load, with the
+  warning "a pattern needs at least one word" (it would match every sentence and send it to a
+  search: "my password is ..."). The owner checks each new pattern by hand
+- **The app in front is a parameter** of the matcher (`--app` in `commands try`): a `when_app`
+  command whose app is not in front is not a candidate (with neither in front, "new tab" runs
+  nothing)
 
 ## Learning
 Regular expressions and anchoring; pure functions; table-driven tests; dependency injection for the
