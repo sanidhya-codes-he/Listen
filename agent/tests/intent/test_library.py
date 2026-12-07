@@ -112,6 +112,14 @@ BROKEN = {
     "refused routine keys": ("    when_app: x\n"
                              "    steps: [{action: press_keys, params: {keys: c}}]\n",
                              "keys 'c': a letter or digit without ctrl or alt would type text"),
+    # S2-02: a pattern of only slots would match every sentence (owner, 2026-12-07)
+    "slot-only pattern": ("    action: set_mute\n    patterns: ['{query}']\n",
+                          "'{query}': a pattern needs at least one word"),
+    "a slot twice": ("    action: set_mute\n    patterns: ['say {query} and {query}']\n",
+                     "'say {query} and {query}': {query} appears twice"),
+    "a params slot the pattern lacks": ("    action: set_volume\n    params: {level: '{number}'}\n"
+                                        "    patterns: ['volume up']\n",
+                                        "'volume up' has no {number}, which params need"),
 }
 
 

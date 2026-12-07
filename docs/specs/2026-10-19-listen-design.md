@@ -108,18 +108,26 @@ the names. Local data (`*.db`), logs, and voice test clips are git-ignored.
 |---|---|
 | `{query}` | any text, at least one word |
 | `{target}` | only names defined in `targets` |
-| `{app}` | an app in the app index (fuzzy) or an alias; a target name opens its `home` URL |
-| `{number}` | digits or number words |
+| `{app}` | an app in the app index (fuzzy) or an alias ("open youtube" is `browser.yaml`'s `open {target}`, earlier in file order) |
+| `{number}` | digits or number words (zero to one hundred) |
+
+A slot reaches the action's param of the same name; when the names differ, the command's `params`
+says so with the slot as the value (`params: {level: "{number}"}` for `set_volume`). A pattern
+needs at least one literal word (`"{query}"` alone would match every sentence) and each slot once;
+otherwise the entry is skipped with a warning, like any invalid entry (owner, S2-02).
 
 ### 3.3 Matching (a pure function)
 
-1. **Normalise:** lowercase; strip STT punctuation (keep `+` and `'`); remove a leaked wake word;
-   remove polite filler at start/end ("please", "can you", "could you", "for me"); collapse spaces.
+1. **Normalise:** lowercase; strip STT punctuation (keep `+` and `'`); remove a leaked wake word
+   ("hey jarvis" or "jarvis", at the start); remove polite filler as whole words, repeatedly, at
+   the start ("please", "can you", "could you", "would you", "hey") and end ("please", "for me"),
+   never in the middle ("play hey jude"); collapse spaces.
 2. Each pattern is compiled to an **anchored** regex (`^...$`).
 3. Collect every full match whose slots pass type validation (a failed slot rejects that
    candidate only).
 4. Pick the **most specific** candidate: most literal words; a `when_app` command that applies is
-   more specific than one without; ties go to the earlier entry in file order.
+   more specific than one without; ties go to the earlier entry in file order. A `when_app`
+   command whose app is not in front is not a candidate.
 5. Fill a missing `{target}` from `defaults`; if the target lacks a URL for that verb, return a
    clear error, never a guess.
 6. No candidate -> `IntentNotMatched` (logged; listed as "sentences that didn't match").

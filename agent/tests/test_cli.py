@@ -75,3 +75,11 @@ def test_commands_check_on_a_missing_folder_fails(tmp_path, monkeypatch, capsys)
 def test_commands_alone_prints_its_help(capsys):
     assert main(["commands"]) == 0
     assert "check" in capsys.readouterr().out
+
+
+def test_commands_try_passes_the_sentence_and_the_app_in_front(monkeypatch):
+    calls = []
+    monkeypatch.setattr("listen_agent.__main__.try_sentence", lambda *args: calls.append(args) or 0)
+    assert main(["commands", "try", "new tab", "--app", "Terminal"]) == 0
+    assert main(["commands", "try", "open chrome"]) == 0
+    assert calls == [("new tab", "Terminal"), ("open chrome", None)]

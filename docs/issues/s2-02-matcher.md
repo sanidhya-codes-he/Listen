@@ -62,10 +62,10 @@ thresholds (S2-07); events and threads (S2-16); reloading command files (S2-16 c
 `reload_if_changed()`; the matcher just takes the library it is given).
 
 ## Done when
-- [ ] the sentence table passes, including fillers, punctuation, wake-word leaks, ties, `when_app`
-- [ ] a target without a URL for the verb returns a clear error, never a guess
-- [ ] matching 1,000 sentences takes under 5 s in total (5 ms each)
-- [ ] `listen commands try "search what is an atom"` shows the command, slots and URL
+- [x] the sentence table passes, including fillers, punctuation, wake-word leaks, ties, `when_app`
+- [x] a target without a URL for the verb returns a clear error, never a guess
+- [x] matching 1,000 sentences takes under 5 s in total (5 ms each)
+- [x] `listen commands try "search what is an atom"` shows the command, slots and URL
 
 ## How to test
 ```
@@ -94,6 +94,10 @@ uv run listen commands try "please open vs code"
 - **The app in front is a parameter** of the matcher (`--app` in `commands try`): a `when_app`
   command whose app is not in front is not a candidate (with neither in front, "new tab" runs
   nothing)
+- **Measured while building** (2026-12-07): with the real app index (174 apps), an unknown app
+  name ("open banana split") took 9.5 ms, all in `AppIndex.find`'s fuzzy comparison; difflib's
+  cheap upper bounds (`real_quick_ratio`, `quick_ratio`) now skip names that can't reach 0.8, and
+  the worst case is 1.6 ms (same scores). The matcher's own work is about 0.3 ms
 
 ## Learning
 Regular expressions and anchoring; pure functions; table-driven tests; dependency injection for the
