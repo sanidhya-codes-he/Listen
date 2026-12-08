@@ -50,7 +50,7 @@
 while the lessons are fresh, and the stage's last issue (S2-19) polishes the whole. Each section
 is taught from zero: the problem first, then the idea, an analogy and where it stops being true,
 the real code and real output, the usual mistakes, and a quick check (answers at the end). So far
-it covers twelve issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01, S2-20 and S2-05.
+it covers thirteen issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01, S2-20, S2-05 and S2-02.
 \end{abstract}
 
 \tableofcontents
@@ -1254,6 +1254,207 @@ is the volume afterwards, is it muted, and what does the primitive return?
 \end{quickcheck}
 
 % =====================================================================
+\section{S2-02: the normaliser and the matcher}
+\subsection{The problem}
+Speech-to-text hands Listen a sentence such as ``Hey Jarvis, could you please open Chrome for
+me?'' The command files (S2-01) hold patterns such as \texttt{open \{app\}}. Something must decide
+\emph{which command the sentence means and what to give it}, and it must not guess: the issue's
+own example of the worst case is ``open vs code'' quietly running ``open youtube''. Nothing is run
+by this issue (that is S2-06); it only \emph{decides}, and it has to do so in under 5\,ms.
+
+\subsection{The idea: clean the sentence, then fit it to a stencil}
+Two steps, in two files. The \textbf{normaliser} (\texttt{intent/normalise.py}) turns the heard
+sentence into plain words. The \textbf{matcher} (\texttt{intent/matcher.py}) turns each pattern
+into a \textbf{regular expression} (``regex'': a small language for describing text shapes) and
+asks which patterns the sentence fits \emph{entirely}. A \texttt{\{slot\}} in a pattern is a blank
+that the sentence fills in. The matcher is a \textbf{pure function}: same inputs, same answer, no
+threads, no Windows calls. The app index and the app in front are passed \emph{in}, so a test can
+hand it a fake index (this is called dependency injection, and it is why 54 sentences can be
+tested in milliseconds).
+
+\begin{analogy}
+A set of paper forms with blanks (``Open \_\_\_'', ``Volume \_\_\_''). A clerk lays the sentence
+over each form: it counts only if the \emph{whole} sentence fits and each blank holds the right
+kind of thing (a number in the number blank). Several forms may fit; the clerk takes the one with
+the most printed words. \emph{Where it breaks:} a human clerk would take the closest form and hope.
+This clerk hands back ``not matched'' with a reason, because a wrong guess runs a wrong command.
+\end{analogy}
+
+\subsection{Step 1: the normaliser}
+Real output (run on 8 December):
+\begin{lstlisting}
+'Hey Jarvis, could you please open Chrome for me?' -> 'open chrome'
+'play hey jude'     -> 'play hey jude'
+'louder please'     -> 'louder'
+\end{lstlisting}
+\noindent The rules are small. Lowercase; punctuation becomes spaces, except \texttt{+} and
+\texttt{'} (``ctrl+c'', ``let's''); \texttt{hey jarvis} or \texttt{jarvis} is removed at the start
+only; polite filler is removed as \emph{whole words}, only at the very start or very end:
+\begin{lstlisting}[language=Python]
+FILLER_START = re.compile(r"^(?:please|can you|could you|would you|hey)\b ?")
+FILLER_END = re.compile(r" ?\b(?:please|for me)$")
+\end{lstlisting}
+\noindent \texttt{\^} and \texttt{\$} pin a pattern to the start and the end of the text, which is
+why ``play hey jude'' keeps its ``hey'': it is in the middle. The owner asked in step 3 ``how
+exactly are we gonna remove the polite words, is there a list - if there is show me'', and
+after seeing the list above said a list ``seems right''. The loop removes one filler from each end
+per round, until nothing changes, so stacked fillers go too:
+\begin{center}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{step} & \textbf{text} \\
+\midrule
+after lowercase and punctuation & \texttt{hey jarvis could you please open chrome for me} \\
+wake word removed & \texttt{could you please open chrome for me} \\
+round 1 (\texttt{could you} at the start, \texttt{for me} at the end) & \texttt{please open chrome} \\
+round 2 (\texttt{please} at the start) & \texttt{open chrome} \\
+round 3 (nothing changes: stop) & \texttt{open chrome} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Step 2: a pattern becomes an anchored regex}
+\texttt{\_compile} splits a pattern at its slots, escapes the literal text, and turns each slot into
+a named group. For \texttt{volume \{number\}} it makes (real output):
+\begin{lstlisting}
+('volume (?P<number>.+?)', 1)      # the regex, and its count of literal words
+\end{lstlisting}
+\noindent \texttt{(?P<number>.+?)} means ``one or more of any characters, and call it
+\texttt{number}''. The matcher then uses \texttt{re.fullmatch}, which succeeds only if the pattern
+covers the \emph{entire} sentence (``anchored''): the pattern \texttt{mute} does not fit inside
+\texttt{unmute} (\texttt{re.search} would find it there, and mute the speakers). Two safeguards come from the escaping: \texttt{re.escape} makes
+\texttt{c++} three plain characters, not a broken regex (the pattern \texttt{c++ \{query\}} compiles
+to \texttt{c\textbackslash +\textbackslash + (?P<query>.+?)}), so \emph{any} pattern compiles. And each slot has a
+second check after the shape fits: \texttt{\{target\}} must be a name in \texttt{targets};
+\texttt{\{number\}} must be digits or a number word from zero to one hundred (the owner's
+choice); \texttt{\{app\}} must be found by the app index; \texttt{\{query\}} is any words. A slot
+that fails rejects \emph{that candidate only}, and the next one is tried.
+
+\subsection{Step 3: choosing between several matches}
+More than one pattern can fit. The matcher collects them all with a sort key and takes the first
+that passes its slot checks:
+\begin{lstlisting}[language=Python]
+found.append(((-literal_words, command.when_app is None, order), command, hit.groupdict()))
+...
+for _, command, slots in sorted(found, key=lambda candidate: candidate[0]):
+\end{lstlisting}
+\noindent Python compares tuples left to right, so: \emph{most literal words first} (the minus makes
+bigger sort earlier), then a command with a \texttt{when\_app} (\texttt{False} sorts before
+\texttt{True}, the same trick as S2-20), then \emph{file order}. Two traced cases:
+\begin{center}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{sentence} & \textbf{what happens} \\
+\midrule
+\texttt{open youtube} & \texttt{open \{target\}} (\texttt{browser.yaml}) and \texttt{open \{app\}} (\texttt{core.yaml}) both fit, one literal word each, neither has \texttt{when\_app}. The tie goes to file order: \texttt{browser.yaml} sorts first, so the \emph{website} opens. The test's fake index knows a ``youtube'' app on purpose, so this is proven by file order, not luck. \\
+\texttt{new tab}, Chrome in front & \texttt{terminal\_new\_tab} is not a candidate (its app is not in front); \texttt{chrome\_new\_tab} is. \\
+\texttt{new tab}, nothing in front & neither is a candidate: \texttt{not matched: no command matches}, exit code 1. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent The owner decided the first row on 7 December: \texttt{\{app\}} takes only apps (from the
+index or an alias), and the spec's old line ``a target name opens its home URL'' was deleted,
+because \texttt{open \{target\}} already does that. The last two rows follow S2-05's rule that Listen
+never switches apps.
+
+\subsection{Slots reach the action's parameters}
+Matching finds a command; the action still needs its parameters. By default a slot reaches the
+parameter with the \emph{same name} (\texttt{open \{app\}} gives \texttt{launch\_app(app=...)}). But
+``volume \{number\}'' has a slot called \texttt{number} and the action \texttt{set\_volume} takes
+\texttt{level}, and it refuses a parameter it does not know (\texttt{set\_volume: missing
+['level'], unexpected ['number']}). The owner asked how a different name affects the decision. The
+three choices were: rename the parameter to \texttt{number} (a vague name), a hidden rename table in
+the matcher (a rule nobody sees in the files), or say it in the command file. The owner chose the
+last, so the file itself reads:
+\begin{lstlisting}
+  - id: volume_set
+    patterns: ["volume {number}", ...]
+    action: set_volume
+    params: {level: "{number}"}
+\end{lstlisting}
+\noindent A value written \texttt{"\{slot\}"} means ``the heard slot''. Real output from \texttt{listen
+commands try}, the new dry-run command that prints a decision and runs nothing:
+\begin{lstlisting}
+$ listen commands try "Hey Jarvis, volume forty-five"
+volume_set (core.yaml:24), confidence 1.00
+  slots: number=45
+  params: level=45
+$ listen commands try "new tab" --app Terminal
+terminal_new_tab (terminal.yaml:6), confidence 1.00
+  slots: none
+  params: keys='ctrl+shift+t'
+\end{lstlisting}
+\noindent \texttt{forty-five} worked because the normaliser turned the hyphen into a space first,
+and \texttt{forty five} is in the number table. For a search the URL is built by the matcher from
+the target's URL, with the query encoded (\texttt{what is an atom} becomes
+\texttt{what\%20is\%20an\%20atom}).
+
+\subsection{Never a guess}
+Failures are specific and name only things from the \emph{files}, never the sentence (S2-04's
+privacy rule): \texttt{target 'spotify' has no 'search' URL}, \texttt{no target named and no default
+for 'search'}, or a URL that needs \texttt{\{query\}} where the pattern has none. S2-01's review had
+handed over three promises, and they became load-time checks in \texttt{library.py}: a pattern with
+\emph{no literal word}, a slot appearing twice in one pattern, and \texttt{params} naming a slot its
+pattern lacks are all skipped with a \texttt{file:line}. The first needs the most explaining: the
+pattern \texttt{"\{query\}"} alone fits \emph{every} sentence and would send ``my password is\ldots''
+to a web search. The owner did not follow that point at first (``didnt understand this as well''),
+then decided: ``yes refuse it, when a new pattern must be added, i will manually check it''.
+
+\subsection{Speed, measured}
+The budget was 5\,ms a sentence. The matcher itself takes about 0.3\,ms. But on the owner's laptop
+with the real index (174 apps), an unknown name (``open banana split'') took \textbf{9.5\,ms}, all
+inside \texttt{AppIndex.find}'s fuzzy comparison. \texttt{difflib} offers two cheap upper bounds on
+a similarity score (\texttt{real\_quick\_ratio}, \texttt{quick\_ratio}); if even the bound is under the
+0.8 threshold, the exact score is not computed. The worst case fell to 1.6\,ms with the same
+scores, and no test changed.
+
+\subsection{What went wrong, and how it was caught}
+\begin{caution}
+\textbf{A break nothing noticed.} The matcher was broken on purpose 10 times (sort order, the
+\texttt{when\_app} filter, the number check and others). Nine failed a test. The tenth, in the
+number words, got through: no row used a \emph{round tens} word, so ``volume twenty'' was never
+tried. A row was added, and then all were caught. Same rule as M4: a green run only counts if you
+saw that the same run could be red.
+\end{caution}
+
+\begin{caution}
+\textbf{A command that checks clean and never runs.} The review (8 December) found that the
+matcher compared \texttt{when\_app} with the app in front as \emph{plain text}, while
+\texttt{press\_keys} looks the name up in the app index. So \texttt{when\_app: chrome} (an alias for
+Google Chrome) passed \texttt{listen commands check} with ``no problems'' and could never match.
+Now both go through the index, so the alias works and so does \texttt{-{}-app chrome}. Two tests
+failed with the old comparison first. The lesson: if two pieces of code read the same field, they
+must read it the same way, ideally through one function.
+\end{caution}
+
+\begin{caution}
+\textbf{A search should keep ``for me''.} The same review noted that stripping the end filler
+turns ``search is coffee bad for me'' into a search for ``is coffee bad'', which is a different
+question. The owner decided: ``only for search keep the end fillers and for other remove the end
+fillers''. A ``search'' is any command with \texttt{url\_from: search}, so the matcher normalises
+twice and picks by command:
+\begin{lstlisting}[language=Python]
+words = normalise(sentence)
+search_words = normalise(sentence, keep_end=True)
+...
+text = search_words if command.url_from == "search" else words
+\end{lstlisting}
+Real output: \texttt{normalise("search is coffee bad for me")} gives \texttt{search is coffee bad},
+and with \texttt{keep\_end=True} it keeps \texttt{for me}. Making \emph{every} command keep it, or
+none, fails 3 and 2 tests. The price is stated in the PR: ``search cats on youtube for me'' now
+searches Google for ``cats on youtube for me'', because the target is no longer the last word. A
+third, small finding: a curly apostrophe (as speech-to-text may write it) is read as a plain one,
+so ``let's do dsa'' matches.
+\end{caution}
+
+\begin{quickcheck}{12}
+(a) The sentence is ``please search is coffee bad for me''. What text does the pattern
+\texttt{search \{query\}} see, and what is the query? What does any other command see for the same
+sentence? (b) \texttt{open youtube} fits two patterns. Which command runs, and which
+part of the sort key decides it?
+\end{quickcheck}
+
+% =====================================================================
 \section{Key takeaways so far}
 \begin{center}
 \renewcommand{\arraystretch}{1.2}
@@ -1273,6 +1474,7 @@ S2-04 & a menu of allowed actions; apps by name only; errors never quote what wa
 S2-01 & commands are data checked at the edge: skip the bad entry, keep the last good file; confirmation follows \texttt{risk}, set in YAML \\
 S2-20 & start a store app by its id; the first entry for a name wins, so order decides; Windows says why a launch failed in a number, and only ``gone'' rebuilds \\
 S2-05 & an allow list says what is permitted, a block list catches good keys that are bad together; keys go only into the app in front; set the state, never toggle it, and return the old one \\
+S2-02 & a pure function fits the whole sentence to the most specific pattern or says why not; slots reach parameters through the command file, so the rule is visible; two readers of one field must read it the same way \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1323,6 +1525,12 @@ S2-05 & an allow list says what is permitted, a block list catches good keys tha
         refused by the typing rule: a letter needs \texttt{ctrl} or \texttt{alt}. (b) The step
         $-10$ is halved above 80 to $-5$, so the volume is 80; ``quieter'' does not unmute, so it
         stays muted. The primitive returns the state \emph{before}: \texttt{(85, True)}.
+  \item (a) A search keeps its end filler, so the pattern sees \texttt{search is coffee bad for
+        me} (``please'' at the start is still removed) and the query is \texttt{is coffee bad for
+        me}. Any other command sees \texttt{search is coffee bad}. (b) The website:
+        \texttt{open \{target\}} from \texttt{browser.yaml}. Both fit with one literal word and
+        neither has a \texttt{when\_app}, so the first two parts of the key tie and the third,
+        file order, decides: \texttt{browser.yaml} sorts before \texttt{core.yaml}.
 \end{enumerate}
 
 \end{document}
