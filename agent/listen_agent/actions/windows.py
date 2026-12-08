@@ -1,18 +1,17 @@
 # windows: the real system calls behind the primitives (tests use FakeSystem instead)
 import ctypes
 import os
-from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
 from listen_agent.actions.keys import KEYS, MODIFIERS
 from listen_agent.actions.registry import ActionError, AppNotInstalledError
+from listen_agent.core.com import com_thread
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _shell32 = ctypes.WinDLL("shell32", use_last_error=True)
-_ole32 = ctypes.WinDLL("ole32")
 
 # declared types, so 64-bit window and process handles are never cut short
 _EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -38,13 +37,10 @@ _user32.GetForegroundWindow.restype = wintypes.HWND
 _kernel32.GetApplicationUserModelId.argtypes = [
     wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32), wintypes.LPWSTR]
 _kernel32.GetApplicationUserModelId.restype = ctypes.c_long  # 0, or an error code
-_ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
-_ole32.CoInitializeEx.restype = ctypes.c_long  # an HRESULT: below 0 means it failed
 
 _GW_OWNER, _WM_CLOSE, _SW_RESTORE = 4, 0x0010, 9
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _SEE_MASK_NOCLOSEPROCESS, _SEE_MASK_FLAG_NO_UI, _SW_SHOWNORMAL = 0x40, 0x400, 1
-_COINIT_APARTMENTTHREADED, _COINIT_DISABLE_OLE1DDE = 0x2, 0x4
 _APP_ID_MAX = 130  # APPLICATION_USER_MODEL_ID_MAX_LENGTH
 _INPUT_KEYBOARD, _KEYEVENTF_EXTENDEDKEY, _KEYEVENTF_KEYUP = 1, 0x1, 0x2
 # the extended block (arrows, Home, ...): without the flag Windows reads them as the number pad
@@ -98,18 +94,6 @@ def launch_error(code: int) -> ActionError:
     if code == 1223:  # the admin prompt was answered "No"
         return ActionError("starting the app was cancelled")
     return ActionError("the app could not be started")
-
-
-@contextmanager
-def _com():
-    # Microsoft: each thread switches COM on before using it; Listen's worker threads don't have it
-    # (S2-20, and pycaw measured in S2-05). Shell extensions and pycaw both need it
-    result = _ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE)
-    try:
-        yield
-    finally:
-        if result >= 0:
-            _ole32.CoUninitialize()
 
 
 def _speakers():
@@ -184,7 +168,7 @@ class WindowsSystem:
         info = _ShellExecuteInfo(cbSize=ctypes.sizeof(_ShellExecuteInfo),
                                  fMask=_SEE_MASK_NOCLOSEPROCESS | _SEE_MASK_FLAG_NO_UI,
                                  lpFile=str(shortcut), nShow=_SW_SHOWNORMAL)
-        with _com():  # Microsoft: shortcuts may be handled by COM shell extensions
+        with com_thread():  # Microsoft: shortcuts may be handled by COM shell extensions
             started = _shell32.ShellExecuteExW(ctypes.byref(info))
             code = ctypes.get_last_error()  # read at once: the next Windows call may overwrite it
         if not started:
@@ -198,11 +182,11 @@ class WindowsSystem:
 
     def volume(self) -> tuple[int, bool]:
         """The master volume (0-100) and whether it is muted."""
-        with _com():
+        with com_thread():
             return _read_volume()
 
     def set_volume(self, level: int, muted: bool) -> None:
-        with _com():
+        with com_thread():
             _write_volume(level, muted)
 
     def in_front(self, app: Any) -> bool:

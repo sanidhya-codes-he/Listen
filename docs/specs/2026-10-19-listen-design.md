@@ -289,11 +289,17 @@ to every recording. While a chime plays, the listener ignores the mic.
 
 ### 4.5 Feedback
 
-- Four chimes via `winsound`: listening, done, question, not caught.
-- Windows notifications (bottom right; kept in Action Center).
-- **Ducking:** lower other apps' audio sessions (not master, not Listen's own) to 20% from capture
-  start until transcription starts; original levels written to a restore file first, restored on
-  next start after a crash. Not in continuous mode.
+- Four chimes via `winsound`, Windows' own speech sounds (`C:\Windows\Media`): listening
+  `Speech On`, done `Speech Off`, question `Speech Disambiguation`, not caught `Speech
+  Misrecognition`. Wake word / push-to-talk: capture started -> listening; done -> done + pop-up;
+  asks first -> question + pop-up; not matched -> not caught (no pop-up); failed -> not caught +
+  pop-up "Couldn't do that". Continuous mode keeps only done, question and the failure pop-up.
+- Windows notifications (bottom right; kept in Action Center), sent as "Listen", silent (the chime
+  is the sound), never quoting spoken words. Dropped when Windows' notifications are switched off.
+- **Ducking:** lower other apps' audio sessions (not master, not Listen's own) to 20% of their own
+  level from capture start until transcription starts; original levels written to a restore file
+  first (`%APPDATA%\Listen\ducking.json`), restored on next start after a crash. Not in
+  continuous mode.
 
 ### 4.6 Latency budget (1.5 s)
 

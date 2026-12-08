@@ -12,6 +12,7 @@ dependencies = [
     "pycaw>=20260927 ; sys_platform == 'win32'",
     "pywin32>=312 ; sys_platform == 'win32'",
     "pyyaml>=6.0",
+    "windows-toasts>=1.4.0 ; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

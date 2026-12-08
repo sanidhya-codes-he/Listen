@@ -30,7 +30,7 @@ microphone hear the owner instead of the music.
 The tray icon (S6-01).
 
 ## Done when
-- [ ] tests check which chime and pop-up each event produces, in each mode, with fakes
+- [x] tests check which chime and pop-up each event produces, in each mode, with fakes
 - [ ] crash test: kill the agent while ducked; next start restores the levels (manual, in the PR)
 
 ## How to test
