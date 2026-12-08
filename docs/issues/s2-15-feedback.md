@@ -31,7 +31,8 @@ The tray icon (S6-01).
 
 ## Done when
 - [x] tests check which chime and pop-up each event produces, in each mode, with fakes
-- [ ] crash test: kill the agent while ducked; next start restores the levels (manual, in the PR)
+- [x] crash test: kill the agent while ducked; next start restores the levels (manual, in the PR;
+      done 2026-12-08 by the owner: every chime and pop-up in both modes, and the crash test)
 
 ## How to test
 `cd agent; uv run pytest -k "feedback or ducking" -v`
