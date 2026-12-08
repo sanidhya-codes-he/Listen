@@ -24,6 +24,7 @@ commands:
   - id: volume_set
     patterns: ["volume {number}", "set volume to {number}", "set the volume to {number}"]
     action: set_volume
+    params: {level: "{number}"}   # the slot named number reaches set_volume's level
 
   - id: volume_up
     patterns: ["volume up", "louder", "turn it up"]

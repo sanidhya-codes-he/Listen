@@ -6,7 +6,7 @@
 | Depends on | S2-01 |
 | Labels | stage-2, agent |
 | Spec | §3.2 (slots), §3.3 (matching), Doc 03 |
-| Status | todo |
+| Status | in progress |
 
 ## Goal
 A **pure function** turns a sentence into the best matching command with its filled slots, or a
@@ -62,10 +62,10 @@ thresholds (S2-07); events and threads (S2-16); reloading command files (S2-16 c
 `reload_if_changed()`; the matcher just takes the library it is given).
 
 ## Done when
-- [ ] the sentence table passes, including fillers, punctuation, wake-word leaks, ties, `when_app`
-- [ ] a target without a URL for the verb returns a clear error, never a guess
-- [ ] matching 1,000 sentences takes under 5 s in total (5 ms each)
-- [ ] `listen commands try "search what is an atom"` shows the command, slots and URL
+- [x] the sentence table passes, including fillers, punctuation, wake-word leaks, ties, `when_app`
+- [x] a target without a URL for the verb returns a clear error, never a guess
+- [x] matching 1,000 sentences takes under 5 s in total (5 ms each)
+- [x] `listen commands try "search what is an atom"` shows the command, slots and URL
 
 ## How to test
 ```
@@ -73,6 +73,41 @@ cd agent
 uv run pytest -k "normalise or matcher" -v
 uv run listen commands try "please open vs code"
 ```
+
+## Decisions (made 2026-12-07, step 3 with the owner)
+- **A slot reaches a param of the same name**; when the names differ, the command file says so with
+  the slot in its `params`: `volume_set` gets `params: {level: "{number}"}` (`set_volume` takes
+  `level`, and a slot named `number` is refused: `set_volume: missing ['level'], unexpected
+  ['number']`). Chosen over renaming the param (a vague name) or a hidden rename table in the
+  matcher (a rule nobody sees in the files)
+- **Wake word**: "hey jarvis" or "jarvis" is removed only at the start of the sentence
+- **Filler**, removed only as whole words at the very start or end, repeated until none is left
+  (in the middle it stays: "play hey jude"): at the start `please`, `can you`, `could you`,
+  `would you`, `hey`; at the end `please`, `for me`
+- **Numbers**: digits, or number words from zero to one hundred
+- **"open youtube" opens the website**: `{app}` takes only apps (the index or an alias); the spec's
+  "a target name opens its `home` URL" is deleted (§3.2), because `browser.yaml`'s `open {target}`
+  already does it and wins on file order
+- **A pattern with no literal word** (`"{query}"` alone) is refused when the files load, with the
+  warning "a pattern needs at least one word" (it would match every sentence and send it to a
+  search: "my password is ..."). The owner checks each new pattern by hand
+- **The app in front is a parameter** of the matcher (`--app` in `commands try`): a `when_app`
+  command whose app is not in front is not a candidate (with neither in front, "new tab" runs
+  nothing)
+- **Measured while building** (2026-12-07): with the real app index (174 apps), an unknown app
+  name ("open banana split") took 9.5 ms, all in `AppIndex.find`'s fuzzy comparison; difflib's
+  cheap upper bounds (`real_quick_ratio`, `quick_ratio`) now skip names that can't reach 0.8, and
+  the worst case is 1.6 ms (same scores). The matcher's own work is about 0.3 ms
+
+## Decisions (made 2026-12-08, review of PR 92)
+- **A search keeps the end filler** (owner): "search is coffee bad for me" searches the whole
+  question; every other command still loses it ("open chrome for me", "louder please", "play lofi
+  for me" plays "lofi"). A search is a command with `url_from: search` (its patterns "search",
+  "look up", "google"). "search cats on youtube for me" therefore searches Google for "cats on
+  youtube for me"
+- **`when_app` goes through the app index**, like `press_keys`'s: `when_app: chrome` (an alias)
+  failed silently before, while `commands check` said "no problems"; `--app chrome` works too
+- A curly apostrophe (as speech-to-text may write it) is read as a plain one
 
 ## Learning
 Regular expressions and anchoring; pure functions; table-driven tests; dependency injection for the

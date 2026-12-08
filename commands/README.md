@@ -6,6 +6,10 @@ terminal.yaml. Each may have `targets`, `defaults`, `aliases` and `commands`; th
 
 - **Check after editing**: `cd agent` then `uv run listen commands check` lists every problem as
   `file:line: ...` and exits 1 if there is one.
+- **Try a sentence**: `uv run listen commands try "open vs code"` shows the command it picks, its
+  slots and params, and runs nothing; add `--app Terminal` for the app in front (`when_app`).
+- A pattern needs at least one plain word (`"{query}"` alone would catch every sentence). When a
+  slot's name differs from the action's param, map it in `params`: `{level: "{number}"}`.
 - A broken entry is skipped (the others still work); a file that can't be read at all keeps its
   last good version; a deleted file's commands are gone. A running agent rereads changed files
   within 2 seconds.

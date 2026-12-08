@@ -118,6 +118,10 @@ class AppIndex:
             return None
         if key in self.apps:
             return self.apps[key], 1.0
-        scored = [(difflib.SequenceMatcher(None, key, name).ratio(), name) for name in self.apps]
+        # the quick ratios are upper bounds of ratio(): names that can't reach the threshold skip
+        # the slow comparison (S2-02 measured 9 ms for an unknown name over 174 apps without them)
+        scored = [(similar.ratio(), name) for name in self.apps
+                  if (similar := difflib.SequenceMatcher(None, key, name)).real_quick_ratio()
+                  >= self.threshold and similar.quick_ratio() >= self.threshold]
         score, name = max(scored, default=(0.0, ""))
         return (self.apps[name], score) if score >= self.threshold else None

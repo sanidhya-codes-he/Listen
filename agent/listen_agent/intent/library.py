@@ -1,6 +1,7 @@
 # command library: commands/*.yaml checked against the recipe schema, merged, reloaded on change
 import json
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,8 +12,11 @@ from listen_agent.actions.keys import check_keys
 from listen_agent.actions.registry import ActionError
 from listen_agent.core.paths import COMMANDS_DIR, RECIPE_SCHEMA
 from listen_agent.core.yamlfile import YamlFileError, load_yaml
+from listen_agent.intent.normalise import clean
 
 log = logging.getLogger("intent")
+
+SLOT = re.compile(r"\{(query|target|app|number)\}")  # the schema allows only these four
 
 
 @dataclass(frozen=True)
@@ -172,7 +176,7 @@ class CommandFiles:
                 at = f"{name}:{line or getattr(entries, 'line', 0) or section_line}"
                 errors = "; ".join(_explain(error) for error in check.iter_errors(entry))
                 if not errors and section == "commands":
-                    errors = "; ".join(_refused_keys(entry))
+                    errors = "; ".join(_refused_keys(entry) + _bad_patterns(entry))
                 if errors:
                     problems.append(f"{at}: {label} {key!r}: {errors}")
                 elif (section, key) in where:
@@ -224,6 +228,23 @@ def _refused_keys(entry: dict) -> list[str]:
         except ActionError as error:
             refused.append(str(error))
     return refused
+
+
+def _bad_patterns(entry: dict) -> list[str]:
+    """What the matcher can't use: a pattern of only slots matches every sentence (owner,
+    2026-12-07), a slot twice can't be told apart, and params may name only the pattern's slots."""
+    needed = {slot[1] for value in entry.get("params", {}).values()
+              if isinstance(value, str) and (slot := SLOT.fullmatch(value))}
+    bad = []
+    for pattern in entry["patterns"]:
+        slots = SLOT.findall(pattern)
+        if not clean(SLOT.sub(" ", pattern)):
+            bad.append(f"{pattern!r}: a pattern needs at least one word")
+        bad += [f"{pattern!r}: {{{slot}}} appears twice"
+                for slot in sorted({slot for slot in slots if slots.count(slot) > 1})]
+        bad += [f"{pattern!r} has no {{{slot}}}, which params need"
+                for slot in sorted(needed - set(slots))]
+    return bad
 
 
 def _command_key(entry: Any, index: int) -> Any:
