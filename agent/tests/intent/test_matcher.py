@@ -12,12 +12,16 @@ class FakeApps:
     """The app index's find(): installed names and aliases, plus one misheard name. YouTube's app
     is installed, so "open youtube" shows the website winning on file order, not by luck."""
 
-    NAMES = {"google chrome", "visual studio code", "notepad", "terminal", "youtube",
-             "chrome", "vs code", "code"}
+    NAMES = {"google chrome", "visual studio code", "notepad", "terminal", "youtube"}
+    ALIASES = {"chrome": "google chrome", "vs code": "visual studio code",
+               "code": "visual studio code"}
 
     def find(self, spoken):
+        # like AppIndex.find: any case, an alias gives its app, the app itself stands for App
+        spoken = spoken.lower()
         if spoken == "notepadd":
-            return "Notepad", 0.9
+            return "notepad", 0.9
+        spoken = self.ALIASES.get(spoken, spoken)
         return (spoken, 1.0) if spoken in self.NAMES else None
 
 
@@ -71,9 +75,17 @@ TABLE = {
     ("play lofi beats", None): ("play", {"url": YOUTUBE + "/results?search_query=lofi%20beats"}),
     ("play lofi on spotify", None): ("play", {"url": "https://open.spotify.com/search/lofi"}),
     ("play hey jude", None): ("play", {"url": YOUTUBE + "/results?search_query=hey%20jude"}),
+    # a search keeps the end filler; everything else loses it (owner, 2026-12-08)
+    ("search is coffee bad for me", None):
+        ("search", {"url": GOOGLE + "is%20coffee%20bad%20for%20me"}),
+    ("could you look up why cats purr please", None):
+        ("search", {"url": GOOGLE + "why%20cats%20purr%20please"}),
+    ("play lofi for me", None): ("play", {"url": YOUTUBE + "/results?search_query=lofi"}),
+    ("louder please", None): ("volume_up", {"step": 10}),
     # the app in front picks between same sentences (spec §3.3 rule 4)
     ("new tab", CHROME): ("chrome_new_tab", {"keys": "ctrl+t"}),
     ("new tab", TERMINAL): ("terminal_new_tab", {"keys": "ctrl+shift+t"}),
+    ("new tab", "chrome"): ("chrome_new_tab", {"keys": "ctrl+t"}),  # the front app by alias too
     ("new tab", None): None,  # neither in front: nothing runs (owner)
     ("new tab", "Notepad"): None,
     ("open a new tab", CHROME): ("chrome_new_tab", {"keys": "ctrl+t"}),
@@ -142,10 +154,21 @@ commands:
 def test_a_when_app_command_beats_one_without_on_equal_words(tmp_path):
     library = write_library(tmp_path, """commands:
   - {id: plain, patterns: ["new tab"], action: set_mute}
-  - {id: in_x, patterns: ["new tab"], action: press_keys, when_app: X, params: {keys: ctrl+t}}
+  - {id: in_x, patterns: ["new tab"], action: press_keys, when_app: Notepad,
+     params: {keys: ctrl+t}}
 """)
-    assert match("new tab", library, FakeApps(), "X").command.id == "in_x"
+    assert match("new tab", library, FakeApps(), "Notepad").command.id == "in_x"
     assert match("new tab", library, FakeApps(), None).command.id == "plain"
+
+
+def test_when_app_names_its_app_like_press_keys_does_aliases_too(tmp_path):
+    # press_keys finds when_app through the app index; the matcher must agree, or a file that
+    # checks clean never runs (review of PR 92)
+    library = write_library(tmp_path, """commands:
+  - {id: t, patterns: ["new tab"], action: press_keys, when_app: chrome, params: {keys: ctrl+t}}
+""")
+    assert match("new tab", library, FakeApps(), "Google Chrome").command.id == "t"
+    assert isinstance(match("new tab", library, FakeApps(), "Notepad"), NotMatched)
 
 
 def test_pattern_text_is_literal_not_a_regex(tmp_path):

@@ -10,13 +10,17 @@ PUNCTUATION = re.compile(r"[^\w\s+']")  # + and ' stay: "ctrl+c", "let's"
 
 def clean(text: str) -> str:
     """Lowercase, punctuation to spaces, one space between words."""
-    return " ".join(PUNCTUATION.sub(" ", text.lower()).split())
+    # a curly apostrophe (as speech-to-text may write it) is the plain one: "let’s" -> "let's"
+    return " ".join(PUNCTUATION.sub(" ", text.lower().replace("\u2019", "'")).split())
 
 
-def normalise(sentence: str) -> str:
+def normalise(sentence: str, keep_end: bool = False) -> str:
+    """keep_end leaves the end filler on, for a search: "is coffee bad for me" (owner,
+    2026-12-08)."""
     words = WAKE_WORD.sub("", clean(sentence))
     while True:  # "could you please ... for me please": one from each end per round
-        shorter = FILLER_END.sub("", FILLER_START.sub("", words))
+        shorter = FILLER_START.sub("", words)
+        shorter = shorter if keep_end else FILLER_END.sub("", shorter)
         if shorter == words:
             return words
         words = shorter

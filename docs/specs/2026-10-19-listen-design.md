@@ -121,13 +121,15 @@ otherwise the entry is skipped with a warning, like any invalid entry (owner, S2
 1. **Normalise:** lowercase; strip STT punctuation (keep `+` and `'`); remove a leaked wake word
    ("hey jarvis" or "jarvis", at the start); remove polite filler as whole words, repeatedly, at
    the start ("please", "can you", "could you", "would you", "hey") and end ("please", "for me"),
-   never in the middle ("play hey jude"); collapse spaces.
+   never in the middle ("play hey jude"); a search (`url_from: search`) keeps the end filler,
+   so "is coffee bad for me" stays the question; collapse spaces. A curly apostrophe is a plain one.
 2. Each pattern is compiled to an **anchored** regex (`^...$`).
 3. Collect every full match whose slots pass type validation (a failed slot rejects that
    candidate only).
 4. Pick the **most specific** candidate: most literal words; a `when_app` command that applies is
    more specific than one without; ties go to the earlier entry in file order. A `when_app`
-   command whose app is not in front is not a candidate.
+   command whose app is not in front is not a candidate; `when_app` and the app in front are
+   compared through the app index, so an alias works, as in `press_keys`.
 5. Fill a missing `{target}` from `defaults`; if the target lacks a URL for that verb, return a
    clear error, never a guess.
 6. No candidate -> `IntentNotMatched` (logged; listed as "sentences that didn't match").

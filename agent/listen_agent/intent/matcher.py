@@ -39,15 +39,23 @@ def match(sentence: str, library: CommandLibrary, apps: Any,
     (only when its app is in front), then file order. apps is the app index (anything with
     find(name) -> (app, similarity) or None)."""
     words = normalise(sentence)
+    # owner, 2026-12-08: a search keeps its end filler, so "for me" stays in the question
+    search_words = normalise(sentence, keep_end=True)
     targets = {clean(name): name for name in library.targets}
     target_group = "|".join(map(re.escape, sorted(targets, key=len, reverse=True))) or "(?!)"
+    # when_app and the app in front both go through the app index, aliases too, as press_keys's
+    # when_app does; each name once, and none at all when no app is in front
+    front = apps.find(front_app) if front_app else None
+    applies = {name: bool(front) and (apps.find(name) or (None,))[0] == front[0]
+               for name in {command.when_app for command in library.commands if command.when_app}}
     found = []
     for order, command in enumerate(library.commands):
-        if command.when_app and command.when_app.casefold() != (front_app or "").casefold():
+        if command.when_app and not applies[command.when_app]:
             continue  # its app isn't in front: not a candidate
         for pattern in command.patterns:
             regex, literal_words = _compile(pattern, target_group)
-            if hit := re.fullmatch(regex, words):
+            text = search_words if command.url_from == "search" else words
+            if hit := re.fullmatch(regex, text):
                 found.append(((-literal_words, command.when_app is None, order), command,
                               hit.groupdict()))
     for _, command, slots in sorted(found, key=lambda candidate: candidate[0]):

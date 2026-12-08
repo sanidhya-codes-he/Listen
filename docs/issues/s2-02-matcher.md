@@ -99,6 +99,16 @@ uv run listen commands try "please open vs code"
   cheap upper bounds (`real_quick_ratio`, `quick_ratio`) now skip names that can't reach 0.8, and
   the worst case is 1.6 ms (same scores). The matcher's own work is about 0.3 ms
 
+## Decisions (made 2026-12-08, review of PR 92)
+- **A search keeps the end filler** (owner): "search is coffee bad for me" searches the whole
+  question; every other command still loses it ("open chrome for me", "louder please", "play lofi
+  for me" plays "lofi"). A search is a command with `url_from: search` (its patterns "search",
+  "look up", "google"). "search cats on youtube for me" therefore searches Google for "cats on
+  youtube for me"
+- **`when_app` goes through the app index**, like `press_keys`'s: `when_app: chrome` (an alias)
+  failed silently before, while `commands check` said "no problems"; `--app chrome` works too
+- A curly apostrophe (as speech-to-text may write it) is read as a plain one
+
 ## Learning
 Regular expressions and anchoring; pure functions; table-driven tests; dependency injection for the
 app index.
