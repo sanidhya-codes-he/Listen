@@ -62,4 +62,7 @@ def test_the_mixer_works_on_a_worker_thread(first):
                          timeout=60)
     if out.stdout.startswith("0 "):
         pytest.skip("no app is playing sound here (CI has no audio sessions)")
+    # COMError 0x80070490 "Element not found": Windows has no speaker to ask (CI's runner)
+    if "-2147023728" in out.stdout:
+        pytest.skip("no sound device here (CI has none)")
     assert out.stdout.strip().endswith(" True"), out.stdout + out.stderr
