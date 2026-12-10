@@ -38,8 +38,10 @@ class FakeNotifier:
 
 
 class FakeMixer:
-    """Audio sessions: pid -> (process name, level). It also records what the restore file held
-    when each level was set, to prove the file is written first."""
+    """Audio sessions: pid -> (process name, level). It also records whether the restore file
+    existed at each set_levels call, to prove the file is written first. There is no one-pid
+    set_level: each real call lists every session again (about 45 ms), so a duck sets them all at
+    once (review of PR 94)."""
 
     def __init__(self, sessions, restore_file):
         self.sessions = dict(sessions)
@@ -49,10 +51,11 @@ class FakeMixer:
     def levels(self):
         return dict(self.sessions)
 
-    def set_level(self, pid, level):
+    def set_levels(self, levels):
         self.file_when_set.append(self.restore_file.exists())
-        if pid in self.sessions:
-            self.sessions[pid] = (self.sessions[pid][0], level)
+        for pid, level in levels.items():
+            if pid in self.sessions:
+                self.sessions[pid] = (self.sessions[pid][0], level)
 
 
 SESSIONS = {OWN_PID: ("python.exe", 1.0), 7: ("Spotify.exe", 0.5), 9: ("chrome.exe", 0.1)}
@@ -131,10 +134,42 @@ def test_the_restore_file_is_written_before_any_level_changes(parts):
     feedback = make(parts)
     feedback.handle(CaptureStarted())
     _, _, mixer, restore_file = parts
-    assert mixer.file_when_set == [True, True]
+    assert mixer.file_when_set == [True]
     assert json.loads(restore_file.read_text(encoding="utf-8")) == [
         {"pid": 7, "name": "Spotify.exe", "level": 0.5},
         {"pid": 9, "name": "chrome.exe", "level": 0.1}]
+
+
+def test_continuous_mode_never_turns_other_apps_down(parts):
+    feedback = make(parts)
+    feedback.handle(ModeChanged(continuous=True))
+    feedback.handle(CaptureStarted())
+    _, _, mixer, restore_file = parts
+    assert mixer.sessions == SESSIONS
+    assert not restore_file.exists()
+
+
+def broken(*args):
+    raise OSError("broken")
+
+
+def test_the_listening_chime_plays_even_when_turning_apps_down_fails(parts):
+    # the chime is Listen's only voice: the owner waits for it after "Hey Jarvis"
+    feedback = make(parts)
+    parts[2].levels = broken
+    with pytest.raises(OSError):  # still reported, as a ModuleError by the worker loop
+        feedback.handle(CaptureStarted())
+    assert parts[0].played == ["listening"]
+
+
+@pytest.mark.parametrize("event, chime", [(DONE, "done"), (QUESTION, "question"),
+                                          (FAILED, "not_caught")])
+def test_the_chime_plays_even_when_the_pop_up_fails(parts, event, chime):
+    feedback = make(parts)
+    parts[1].notify = broken
+    with pytest.raises(OSError):
+        feedback.handle(event)
+    assert parts[0].played == [chime]
 
 
 def test_capture_end_restores_the_levels_and_removes_the_file(parts):
@@ -181,9 +216,15 @@ def test_a_restore_skips_a_pid_now_used_by_another_program(parts):
     assert mixer.sessions == {7: ("notepad.exe", 0.3), 9: ("chrome.exe", 0.9)}
 
 
-def test_an_unreadable_restore_file_is_removed_without_stopping_the_start(parts, caplog):
-    restore_file = parts[3]
-    restore_file.write_text('[{"pid": 7, "na', encoding="utf-8")
+@pytest.mark.parametrize("content", [
+    '[{"pid": 7, "na',  # cut off mid-write
+    '5', '{"pid": 7}', '[[7, "Spotify.exe", 0.5]]',  # the wrong shape (hand-edited, a new format)
+    '[{"pid": 7, "name": "Spotify.exe"}]', '[{"pid": 7, "name": "Spotify.exe", "level": "loud"}]',
+])
+def test_an_unreadable_restore_file_is_removed_without_stopping_the_start(parts, caplog, content):
+    _, _, mixer, restore_file = parts
+    restore_file.write_text(content, encoding="utf-8")
     make(parts)
     assert not restore_file.exists()
     assert "levels not restored" in caplog.text
+    assert mixer.sessions == SESSIONS

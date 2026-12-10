@@ -43,9 +43,10 @@ class Mixer:
         with com_thread():
             return _read_sessions()
 
-    def set_level(self, pid: int, level: float) -> None:
+    def set_levels(self, levels: dict[int, float]) -> None:
+        """pid -> new level, all in one pass: listing the sessions costs about 45 ms each time."""
         with com_thread():
-            _write_session(pid, level)
+            _write_sessions(levels)
 
 
 def _sessions() -> list:
@@ -72,7 +73,8 @@ def _read_sessions() -> dict[int, tuple[str | None, float]]:
     return found
 
 
-def _write_session(pid: int, level: float) -> None:
+def _write_sessions(levels: dict[int, float]) -> None:
     for session in _sessions():
-        if session.ProcessId == pid:  # a pid that has gone is simply not found
+        if session.ProcessId in levels:  # a pid that has gone is simply not found
+            level = levels[session.ProcessId]
             session.SimpleAudioVolume.SetMasterVolume(min(1.0, max(0.0, level)), None)

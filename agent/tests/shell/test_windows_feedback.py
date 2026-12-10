@@ -48,10 +48,10 @@ def test_the_mixer_works_on_a_worker_thread(first):
         "    thread.join()\n"
         "    return seen[-1]\n"
         "if sys.argv[1] == 'write':\n"  # pid -1 is no process: nothing changes
-        "    on_a_new_thread(lambda: mixer.set_level(-1, 0.5))\n"
+        "    on_a_new_thread(lambda: mixer.set_levels({-1: 0.5}))\n"
         "before = on_a_new_thread(mixer.levels)\n"
-        "on_a_new_thread(lambda: [mixer.set_level(pid, level)\n"
-        "                         for pid, (name, level) in before.items()])\n"
+        "on_a_new_thread(lambda: mixer.set_levels({pid: level\n"
+        "                                          for pid, (name, level) in before.items()}))\n"
         "after = on_a_new_thread(mixer.levels)\n"
         "errors = [item for item in seen if isinstance(item, str)]\n"
         "same = all(abs(after.get(pid, (name, level))[1] - level) < 0.01\n"

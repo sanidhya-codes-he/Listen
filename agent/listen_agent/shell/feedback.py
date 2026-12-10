@@ -28,7 +28,7 @@ DUCK_TO = 0.2  # each other app to 20% of its own level: always a clear drop (ow
 
 class Feedback(Worker):
     """Reacts to events with a chime (player.play), a pop-up (notifier.notify) and ducking
-    (mixer.levels / mixer.set_level: audio sessions as pid -> (process name, level 0-1)).
+    (mixer.levels / mixer.set_levels: audio sessions as pid -> (process name, level 0-1)).
     Continuous mode is quiet: only "done" and "question" (§3.7)."""
 
     name = "feedback"
@@ -48,28 +48,35 @@ class Feedback(Worker):
         self.restore()  # a file left behind means Listen stopped while apps were turned down
 
     def handle(self, event: object) -> None:
-        # the pop-up first: a chime blocks this thread for up to a second
+        # the chime is Listen's only voice, so it plays even when ducking or the pop-up fails;
+        # that error still reaches the worker loop, which reports it
         quiet = self.continuous
         match event:
             case ModeChanged():
                 self.continuous = event.continuous
             case CaptureStarted() if not quiet:
-                self.duck()
-                self.chime("listening")
+                try:
+                    self.duck()
+                finally:
+                    self.chime("listening")
             case CaptureEnded():
                 self.restore()  # also in continuous mode: the mode may have changed mid-capture
             case CommandExecuted():
-                self.notifier.notify(event.summary)
-                self.chime("done")
+                self.pop_up("done", event.summary)
             case ConfirmationRequested():
-                self.notifier.notify(event.question)
-                self.chime("question")
+                self.pop_up("question", event.question)
             case IntentNotMatched() if not quiet:
                 self.chime("not_caught")
             case CommandFailed():
-                self.notifier.notify("Couldn't do that", event.reason)
-                if not quiet:
-                    self.chime("not_caught")
+                self.pop_up(None if quiet else "not_caught", "Couldn't do that", event.reason)
+
+    def pop_up(self, chime: str | None, *text: str) -> None:
+        # the pop-up first: a chime blocks this thread for up to a second
+        try:
+            self.notifier.notify(*text)
+        finally:
+            if chime:
+                self.chime(chime)
 
     def chime(self, name: str) -> None:
         self.chime_playing.set()
@@ -88,20 +95,19 @@ class Feedback(Worker):
         partial = self.restore_file.with_suffix(".tmp")
         partial.write_text(json.dumps(others), encoding="utf-8")
         partial.replace(self.restore_file)  # whole or absent, never half written
-        for app in others:
-            self.mixer.set_level(app["pid"], app["level"] * DUCK_TO)
+        self.mixer.set_levels({app["pid"]: app["level"] * DUCK_TO for app in others})
 
     def restore(self) -> None:
         try:
-            saved = json.loads(self.restore_file.read_text(encoding="utf-8"))
+            saved = [(int(app["pid"]), app["name"], float(app["level"]))
+                     for app in json.loads(self.restore_file.read_text(encoding="utf-8"))]
         except FileNotFoundError:
             return
-        except ValueError:
+        except (ValueError, TypeError, KeyError):  # cut off, or the wrong shape (hand-edited)
             log.warning("the ducking restore file can't be read; levels not restored")
             saved = []
         now = self.mixer.levels()
-        for app in saved:
-            # a pid reused by another program since the crash keeps its own level
-            if now.get(app["pid"], (None,))[0] == app["name"]:
-                self.mixer.set_level(app["pid"], app["level"])
+        # a pid reused by another program since the crash keeps its own level
+        self.mixer.set_levels({pid: level for pid, name, level in saved
+                               if now.get(pid, (None,))[0] == name})
         self.restore_file.unlink()
