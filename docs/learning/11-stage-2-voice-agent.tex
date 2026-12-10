@@ -50,7 +50,8 @@
 while the lessons are fresh, and the stage's last issue (S2-19) polishes the whole. Each section
 is taught from zero: the problem first, then the idea, an analogy and where it stops being true,
 the real code and real output, the usual mistakes, and a quick check (answers at the end). So far
-it covers thirteen issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01, S2-20, S2-05 and S2-02.
+it covers fourteen issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01, S2-20, S2-05, S2-02
+and S2-15.
 \end{abstract}
 
 \tableofcontents
@@ -1455,6 +1456,186 @@ part of the sort key decides it?
 \end{quickcheck}
 
 % =====================================================================
+\section{S2-15: feedback (chimes, pop-ups and ducking)}
+\subsection{The problem}
+Listen never talks back (spec §1.2). Without something else, the owner says ``Hey Jarvis'' and
+cannot tell whether it heard, did the thing or failed. And while the owner speaks, the music
+competes with their voice at the microphone. This issue gives Listen three ways to behave:
+\begin{description}[style=nextline,leftmargin=1.2cm,itemsep=2pt]
+  \item[Chimes] four short sounds: listening, done, question, not caught.
+  \item[Pop-ups] Windows notifications, which also stay in the notification list (Action Center).
+  \item[Ducking] other apps are turned down to 20\% while the owner speaks, then put back.
+\end{description}
+
+\subsection{The idea: one worker that listens for events}
+\texttt{Feedback} (\texttt{shell/feedback.py}) is a stage 1 worker: it subscribes to events on the
+bus and reacts. It never calls the listener or the executor, and they never call it. The events did
+not exist yet, so this issue \emph{defined} seven of them in \texttt{core/events.py}; later issues
+will publish them. The owner decided what each one gives:
+\begin{center}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+\textbf{event} & \textbf{wake word / push-to-talk} & \textbf{continuous mode} \\
+\midrule
+capture started & duck, ``listening'' chime & nothing \\
+capture ended & put the levels back & put the levels back \\
+command done & pop-up, ``done'' chime & the same \\
+command asks first & pop-up with the question, ``question'' chime & the same \\
+not matched & ``not caught'' chime, no pop-up & nothing \\
+command failed & pop-up ``Couldn't do that'', ``not caught'' chime & pop-up only \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent Capture ended restores in \emph{both} modes because the mode may change in the middle of a
+capture. In the code the whole table is one \texttt{match} statement, and the \texttt{if not quiet}
+guards are continuous mode:
+\begin{lstlisting}[language=Python]
+case CaptureStarted() if not quiet:
+    try:
+        self.duck()
+    finally:
+        self.chime("listening")
+case CaptureEnded():
+    self.restore()  # also in continuous mode: the mode may have changed mid-capture
+\end{lstlisting}
+\noindent The three things that touch the real world (\texttt{player}, \texttt{notifier},
+\texttt{mixer}) are \emph{passed in}, as S2-02 did with the app index. Tests hand in fakes, so the
+whole table is checked without a single sound.
+
+\subsection{Ducking that survives a crash}
+Turning an app down is easy. The danger is that Listen dies while the music is quiet: nothing
+remembers the old level, and Spotify stays at 20\% until the owner notices. So the old levels go to
+a file \emph{before} anything changes.
+
+\begin{analogy}
+Before turning down a friend's radio you write the dial position on a sticky note. If you are
+called away, anyone who finds the note can put the dial back; you throw the note away once you have.
+\emph{Where it breaks:} a radio stays the same radio. Windows identifies a running program by a
+number (the process id, ``pid''), and after a restart that number can belong to a \emph{different}
+program, so the note also records the name.
+\end{analogy}
+
+\noindent The code, in order:
+\begin{lstlisting}[language=Python]
+if self.restore_file.exists():
+    return  # already down: the file holds the real levels, never overwrite them
+others = [{"pid": pid, "name": name, "level": level}
+          for pid, (name, level) in self.mixer.levels().items() if pid != self.own_pid]
+...
+partial = self.restore_file.with_suffix(".tmp")
+partial.write_text(json.dumps(others), encoding="utf-8")
+partial.replace(self.restore_file)  # whole or absent, never half written
+self.mixer.set_levels({app["pid"]: app["level"] * DUCK_TO for app in others})
+\end{lstlisting}
+\noindent Writing to a temporary name and then renaming matters: a crash in the middle of a plain
+write would leave half a file, while a rename happens completely or not at all. The first line stops
+a second capture from saving the \emph{lowered} levels as the originals. Listen's own process is
+skipped, so its chimes stay loud (measured: a chime plays in a session owned by Listen's pid).
+A run with a pretend mixer holding Spotify at 0.5, Chrome at 1.0 and Listen itself:
+\begin{lstlisting}
+set_levels {101: 0.1, 202: 0.2}                     (capture started)
+chime listening
+file: [{"pid": 101, "name": "Spotify.exe", "level": 0.5},
+       {"pid": 202, "name": "chrome.exe", "level": 1.0}]
+set_levels {101: 0.5, 202: 1.0}                     (capture ended)
+file exists: False
+\end{lstlisting}
+\noindent Each app goes to 20\% \emph{of its own level} (0.5 becomes 0.1), the owner's choice over
+``20 out of 100'': that way ducking is always a clear drop and never louder. The restore runs on
+capture end, and also when the worker is created: a file left behind means the last run stopped
+while apps were down. It only restores a pid whose name still matches:
+\begin{lstlisting}[language=Python]
+self.mixer.set_levels({pid: level for pid, name, level in saved
+                       if now.get(pid, (None,))[0] == name})
+self.restore_file.unlink()
+\end{lstlisting}
+\noindent The owner proved the whole point by hand: with music playing, the agent ducked it and was
+killed with \texttt{taskkill /F} (no chance to tidy up). The music stayed quiet; the next start put
+it back and removed the file.
+
+\subsection{Chimes, and a trade-off the owner made}
+The chimes are Windows' own speech sounds in \texttt{C:\textbackslash Windows\textbackslash Media}:
+nothing to ship and no licence to record. Their measured lengths were 0.84\,s (listening), 1.07\,s
+(done), 0.87\,s (question) and 0.40\,s (not caught). The length of the first one matters. The
+listener will ignore the microphone while a chime plays, so that it does not hear itself; the
+worker sets a flag, \texttt{chime\_playing}, and clears it in a \texttt{finally} even if playing
+fails. So for 0.84\,s after ``Hey Jarvis'' the microphone is deaf, and ``Hey Jarvis, open Chrome''
+in one breath would lose the ``open''. The owner chose to keep that sound and pause, over a shorter
+one or leaving the microphone on and risking the chime in the recording.
+
+\subsection{Pop-ups}
+The library is \texttt{windows-toasts} (new dependency; chosen over one that installs 12 packages
+and one with no release since 2022). Pop-ups are sent as ``Listen'' and are \emph{silent}, or
+Windows' own sound would play over the chime. They never quote spoken words (``Searched Google'',
+not the query), the owner's choice, because Action Center keeps them for anyone at the laptop to
+read.
+
+\begin{caution}
+\textbf{No error, no pop-up.} The first test notification was missed because the owner was on Do Not
+Disturb. The second, sent after that was off, did not appear either. The cause was that
+notifications were switched off for the whole Windows account, and Windows drops such pop-ups
+\emph{without any error}. After the owner
+switched them on, both showed. Listen cannot detect this, so it is written down as a limit; the
+chimes still play.
+\end{caution}
+
+\subsection{COM, moved to \texttt{core/}}
+The mixer talks to Windows' audio sessions with pycaw, so it needs the per-thread COM switch of
+S2-05. \texttt{actions/} had that helper, but modules in this project only share code through
+\texttt{core/} and never import each other. So \texttt{\_com} moved to \texttt{core/com.py} as
+\texttt{com\_thread()}: one copy, used by both.
+
+\subsection{What went wrong, and how it was caught}
+\begin{caution}
+\textbf{A test that passed without the thing it tests.} The mixer test runs on a worker thread to
+prove COM is set up there. It first \emph{passed with the set-up removed}. Measured: once any thread
+in a process has used the audio sessions, Windows lets later threads skip their own set-up, so one
+earlier call hid the bug. Now the test runs in two fresh processes, one reading first and one
+writing first (to pid $-1$, which changes nothing). Removing the set-up from either now fails it.
+\end{caution}
+
+\begin{caution}
+\textbf{Green on the laptop, red in CI.} CI's machine has no speakers, and pycaw failed with
+\texttt{COMError 0x80070490}, ``Element not found''. The test only skipped when it found no apps.
+It now also skips on that one error code; a missing COM set-up gives a different code, so the real
+bug still fails the test (checked by removing it again).
+\end{caution}
+
+\begin{caution}
+\textbf{The review's three findings.}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \emph{The chime was lost when something before it failed.} If ducking or the pop-up raised
+        an error, the code stopped and never chimed: silence from Listen's only voice. The
+        \texttt{try/finally} above fixes it. \texttt{finally} runs whether or not the part before
+        succeeded, and the error still reaches the worker loop, which reports it.
+  \item \emph{Ducking took about 250\,ms} (515 the first time), all before the chime: each app's
+        level was set separately, and every call listed all the sessions again. \texttt{set\_levels}
+        now makes one pass: about 47\,ms (146 the first time).
+  \item \emph{``Never duck in continuous mode'' had no test.} The reviewer broke the rule on
+        purpose and all 21 feedback tests still passed, although the PR had already run 15 breaks.
+        Breaks only prove the rules you thought of breaking.
+\end{itemize}
+A smaller one: a restore file with valid JSON of the wrong shape (hand-edited) stopped Listen from
+starting, every time; it now gets a warning and is removed.
+\end{caution}
+
+\subsection{What it does not do}
+Nothing publishes these events yet and the agent does not start the \texttt{Feedback} worker:
+wiring is S2-16. A process with two audio sessions is read by its first, and both get that level
+back. With no sound device each chime and duck reports an error, and no saved level is lost; but if a
+restore file is left over \emph{and} there is no device at start, creating the worker would fail
+(left to S2-16). One question
+the review left to the owner: pop-ups such as ``Close Google Chrome?'' name the app, while S2-04
+counts app names as spoken words; it matters for S2-06.
+
+\begin{quickcheck}{13}
+(a) The restore file exists and a second \texttt{CaptureStarted} arrives. What happens to the file
+and to the levels, and what would go wrong otherwise? (b) Listen is killed while Spotify (pid 101)
+is ducked. Spotify is closed, and at the next start pid 101 belongs to Chrome. What does the
+restore do? (c) In continuous mode a command fails. What do you see and hear?
+\end{quickcheck}
+
+% =====================================================================
 \section{Key takeaways so far}
 \begin{center}
 \renewcommand{\arraystretch}{1.2}
@@ -1475,6 +1656,7 @@ S2-01 & commands are data checked at the edge: skip the bad entry, keep the last
 S2-20 & start a store app by its id; the first entry for a name wins, so order decides; Windows says why a launch failed in a number, and only ``gone'' rebuilds \\
 S2-05 & an allow list says what is permitted, a block list catches good keys that are bad together; keys go only into the app in front; set the state, never toggle it, and return the old one \\
 S2-02 & a pure function fits the whole sentence to the most specific pattern or says why not; slots reach parameters through the command file, so the rule is visible; two readers of one field must read it the same way \\
+S2-15 & write down how to undo before changing anything, whole or not at all; one failing step must not silence the chime; a test of a per-thread set-up needs a fresh process \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1531,6 +1713,11 @@ S2-02 & a pure function fits the whole sentence to the most specific pattern or 
         \texttt{open \{target\}} from \texttt{browser.yaml}. Both fit with one literal word and
         neither has a \texttt{when\_app}, so the first two parts of the key tie and the third,
         file order, decides: \texttt{browser.yaml} sorts before \texttt{core.yaml}.
+  \item (a) Nothing: \texttt{duck} returns at its first line. Otherwise it would read the lowered
+        levels and save them as the originals, and the real ones would be lost. (b) It skips pid
+        101, because the saved name \texttt{Spotify.exe} does not match \texttt{chrome.exe}, so
+        Chrome keeps its own level; the file is then removed. (c) The pop-up ``Couldn't do that''
+        with the reason, and no chime.
 \end{enumerate}
 
 \end{document}
