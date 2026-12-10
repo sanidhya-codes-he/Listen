@@ -19,3 +19,42 @@ class ModuleError(Event):
 
     module: str
     error: str
+
+
+# S2-15 defines the events feedback reacts to (names from spec §4.3); later issues publish them.
+# Text fields are shown in pop-ups, which Action Center keeps: they never quote spoken words.
+
+
+@dataclass(frozen=True)
+class ModeChanged(Event):
+    continuous: bool
+
+
+@dataclass(frozen=True)
+class CaptureStarted(Event):
+    """The listener started recording a command."""
+
+
+@dataclass(frozen=True)
+class CaptureEnded(Event):
+    """Recording stopped; transcription starts."""
+
+
+@dataclass(frozen=True)
+class IntentNotMatched(Event):
+    """What was heard matched no command."""
+
+
+@dataclass(frozen=True)
+class ConfirmationRequested(Event):
+    question: str  # "Close Google Chrome?"
+
+
+@dataclass(frozen=True)
+class CommandExecuted(Event):
+    summary: str  # "Searched Google", never the query
+
+
+@dataclass(frozen=True)
+class CommandFailed(Event):
+    reason: str  # an ActionError's message, which never quotes spoken words (S2-04)
