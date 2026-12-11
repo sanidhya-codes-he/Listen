@@ -6,7 +6,7 @@
 | Depends on | S2-08 (done, #69) |
 | Labels | stage-2, agent |
 | Spec | §4.1 (audio thread), §4.2 (pre-roll), §4.4 (microphone), §9.1 (no microphone) |
-| Status | todo |
+| Status | in progress |
 
 ## Goal
 A steady stream of 30 ms audio chunks from the Windows default microphone, plus a VAD that marks each
@@ -42,7 +42,8 @@ microphone check; bounded queue; real names and events; a way to run it by hand;
   (`stream.active` false, or the open fails: no microphone -> wait and retry every 2 s, §9.1) and
   (b) checks whether the default input changed; on a change it closes the stream, refreshes the
   device list, reopens and publishes `MicrophoneChanged(name: str | None)` (`None` = no
-  microphone). The pop-up is S2-15's job.
+  microphone). No pop-up here: the owner wants microphone messages to come from a small bot
+  that is always on screen (a new issue, to be discussed; see Decisions 2026-12-11).
   - `MicrophoneChanged` is defined in `core/events.py` here (S2-16 lists "the remaining events",
     this one is no longer among them)
   - **spike first, result written in the PR:** how to notice a change without breaking the open
@@ -65,8 +66,8 @@ microphone check; bounded queue; real names and events; a way to run it by hand;
   real microphone in CI; files go in `agent/tests/voice/`
 
 ## Out of scope
-Wake word (S2-10), recording test clips (S2-11), the listener state machine (S2-14), the pop-up
-(S2-15). Command-file reload stays in S2-16's housekeeping worker.
+Wake word (S2-10), recording test clips (S2-11), the listener state machine (S2-14), the
+microphone pop-up (the on-screen bot, a new issue). Command-file reload stays in S2-16's housekeeping worker.
 
 ## Done when
 - [ ] VAD marks a short recorded **speech** fixture as speech and silence as silence (see the
@@ -74,7 +75,8 @@ Wake word (S2-10), recording test clips (S2-11), the listener state machine (S2-
       with a fake VAD and the fake clock
 - [ ] unplugging the headset: the stream recovers when plugged back in; changing the Windows
       default microphone switches to it within a few seconds with one `MicrophoneChanged`
-      (manual, with `listen mic-check`, noted in the PR; the pop-up itself is S2-15)
+      (manual, with `listen mic-check`, noted in the PR; the pop-up itself is the on-screen bot's
+      issue)
 - [ ] CPU use of capture + VAD measured over 60 s with `time.process_time()` (no extra library) and
       recorded in the PR (target: a few percent of one core)
 - [ ] the spike result (how a default-microphone change is noticed) is written in the PR
@@ -107,11 +109,20 @@ uv run listen mic-check 30
 - **No numpy here**: raw 16-bit bytes need none. (numpy 2.5.x needs Python 3.12 and the agent is on
   3.11, so uv will pick 2.4.x when S2-10 or S2-12 bring it in.)
 
-## Questions for the owner
-- **Speech fixture for the VAD test.** Your own clips (S2-11) are git-ignored and come after this
-  issue, so CI needs a tiny committed clip. Recommendation: 1 to 2 s with a CC0 licence (for example
-  from Mozilla Common Voice), source and licence written next to it in `agent/tests/audio/`, and
-  **not your voice**, because the repository is public. Say if you prefer your own.
+## Decisions (made 2026-12-11, step 3 with the owner)
+- **The speech fixture is the owner's own voice, committed publicly** in `agent/tests/audio/`
+  (not `clips/`, which stays git-ignored), so CI runs the speech test too. Chosen over a
+  public-domain recording, Windows text-to-speech, and keeping it on the laptop with the test
+  skipped on CI, knowing that anyone can download it and that it stays in git history even if
+  deleted later. 1 to 2 s, 16 kHz mono 16-bit WAV, a neutral sentence with nothing personal in it.
+  Recorded once with a script outside the repository; Listen itself still never writes audio (§5.2)
+- **No microphone pop-up in this issue.** Found while checking names: spec §4.4 asks for "Now listening
+  on: ..." and §9.1 for a pop-up when there is no microphone, and the merged S2-15 does not handle
+  `MicrophoneChanged`. The owner wants these to come from a **small bot image that is always on
+  screen, in a corner**, instead of a Windows pop-up: a new issue, to be discussed before it is
+  written. This issue only publishes `MicrophoneChanged`
+- **Versions re-checked** (2026-12-11): `sounddevice` 0.5.6 (2026-08-17, has a `win_amd64` wheel)
+  and `webrtcvad-wheels` 2.0.14.post1 (2026-10-02, MIT, `cp311 win_amd64`) are still the latest
 
 ## Learning
 Sampling and chunks; ring buffers; bounded queues; gating cheap-to-expensive; detecting device
