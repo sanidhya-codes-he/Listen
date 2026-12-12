@@ -123,6 +123,15 @@ uv run listen mic-check 30
   written. This issue only publishes `MicrophoneChanged`
 - **Versions re-checked** (2026-12-11): `sounddevice` 0.5.6 (2026-08-17, has a `win_amd64` wheel)
   and `webrtcvad-wheels` 2.0.14.post1 (2026-10-02, MIT, `cp311 win_amd64`) are still the latest
+- **No real microphone switch is tested** (2026-12-12): the owner has no second microphone and will
+  use the laptop's own. Following the Windows default is still built, and tested with the fake
+  backend only; that PortAudio picks the new default after a restart is an assumption
+- **VAD strictness 1** (of 0 to 3), measured on the owner's voice (2026-12-12): at normal volume all
+  four find the speech. At a tenth of the volume (like across the room) 2 drops a chunk and 3 finds
+  almost nothing; at 3 % only 0 and 1 still find it. On a steady hiss 1, 2 and 3 are alike (0 to 4
+  of 200 chunks wrong). A missed word is a lost command, a false alarm only costs a little CPU. A new
+  detector at 0 or 1 calls its first 6 chunks (0.18 s) speech even when quiet, once per start. Not
+  measured: music, television, typing
 
 ## Spike result (2026-12-12, the owner's laptop)
 - **Noticing a change:** Windows names its default microphone in about 1 ms (pycaw), without touching
