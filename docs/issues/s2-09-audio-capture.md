@@ -124,6 +124,19 @@ uv run listen mic-check 30
 - **Versions re-checked** (2026-12-11): `sounddevice` 0.5.6 (2026-08-17, has a `win_amd64` wheel)
   and `webrtcvad-wheels` 2.0.14.post1 (2026-10-02, MIT, `cp311 win_amd64`) are still the latest
 
+## Spike result (2026-12-12, the owner's laptop)
+- **Noticing a change:** Windows names its default microphone in about 1 ms (pycaw), without touching
+  PortAudio. Ask every 2 s; only on a change restart PortAudio and reopen (183 ms)
+- **A stream can die while the default stays the same** (seen once, at the moment something changed in
+  Windows' sound settings): `stream.active` went false and Windows still named the same microphone. So
+  both checks are needed, not only "did the default change"
+- **Bluetooth headphones connecting or disconnecting** cost up to half the chunks for about 4 s; the
+  stream stayed active and recovered by itself. Fewer chunks is not a reason to reopen
+- **Host API:** MME (PortAudio's default) opens 16 kHz cleanly, 30 ms chunks, no flags. WASAPI refuses
+  16 kHz without `auto_convert`, and then its latency is 60 ms instead of 30 ms
+- **Not tested yet:** a real change of the default. The laptop had one working microphone during the
+  test (the headset's own never became active), so this is checked with `listen mic-check`
+
 ## Learning
 Sampling and chunks; ring buffers; bounded queues; gating cheap-to-expensive; detecting device
 changes; why one thread owns a native library.
