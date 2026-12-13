@@ -58,3 +58,8 @@ class CommandExecuted(Event):
 @dataclass(frozen=True)
 class CommandFailed(Event):
     reason: str  # an ActionError's message, which never quotes spoken words (S2-04)
+
+
+@dataclass(frozen=True)
+class MicrophoneChanged(Event):
+    name: str | None  # what Windows calls the microphone now in use; None: there is none
