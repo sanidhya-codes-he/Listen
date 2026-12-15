@@ -23,12 +23,12 @@ microphone check; bounded queue; real names and events; a way to run it by hand;
 
 - `voice/__init__.py` (the folder has only a README; setuptools needs the file) and
   `voice/capture.py`: `AudioCapture(Worker)` (name `audio`): a `sounddevice.RawInputStream`, 16 kHz,
-  mono, `int16`, `blocksize=480` (30 ms), whose callback only does `put_nowait(bytes)` into the
-  **audio queue** (given in the constructor; it becomes the listener's inbox in S2-14). Raw bytes
+  mono, `int16`, `blocksize=480` (30 ms), whose callback only appends the chunk to the **sound box**,
+  `AudioCapture.sound` (a second inbox of the listener, S2-14; see Decisions 2026-12-15). Raw bytes
   mean no numpy is needed. Audio does **not** go through the event bus: 33 chunks a second to every
   subscriber is not what the bus is for.
-  - the queue is **bounded** (about 3 s = 100 chunks): if the consumer stalls, drop the oldest chunk
-    and log one warning (never one per chunk); an unbounded queue grows without limit
+  - the sound box is **bounded**: `deque(maxlen=100)` (3 s). If the listener stalls, each new chunk
+    pushes out the oldest; the listener notices the full box and logs the warning, not capture
   - the callback never raises or blocks; PortAudio status flags (overflow) are counted and logged
     at most once a minute
   - the PortAudio calls sit behind an injected `backend` (open stream, query default input) with a
@@ -132,6 +132,16 @@ uv run listen mic-check 30
   of 200 chunks wrong). A missed word is a lost command, a false alarm only costs a little CPU. A new
   detector at 0 or 1 calls its first 6 chunks (0.18 s) speech even when quiet, once per start. Not
   measured: music, television, typing
+
+## Decisions (made 2026-12-15, design session with the owner)
+- **Sound has its own box; it does not share the listener's inbox.** Tried both on the real `Worker`
+  (2026-12-12). One shared, bounded inbox that drops its oldest entry can drop a key press, and
+  `EventBus.publish` waits forever on a full one. With two, a key press is never thrown away. The
+  price: the listener looks in the sound box every 0.03 s, so a chunk waits 15 ms (median, 46 ms at
+  worst) instead of 0.2 ms
+- **`MicrophoneChanged` is published only for a real change**: another microphone is in use (its name),
+  none can be used, missing or it won't open (`None`, once, not every 2 s), or one can be used again
+  (its name). The same microphone opened again after its stream died is only a line in the log
 
 ## Spike result (2026-12-12, the owner's laptop)
 - **Noticing a change:** Windows names its default microphone in about 1 ms (pycaw), without touching
