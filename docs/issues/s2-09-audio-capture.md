@@ -31,8 +31,8 @@ microphone check; bounded queue; real names and events; a way to run it by hand;
     pushes out the oldest; the listener notices the full box and logs the warning, not capture
   - the callback never raises or blocks; PortAudio status flags (overflow) are counted and logged
     at most once a minute
-  - the PortAudio calls sit in `voice/microphone.py` (`open_microphone`), given to `AudioCapture` as a
-    parameter, with a fake in tests, like `FakeClock`; CI never touches a real microphone
+  - the PortAudio calls sit in `voice/microphone.py` (`open_microphone`,
+    `default_microphone`), given to `AudioCapture` as parameters, with fakes in tests, like `FakeClock`; CI never touches a real microphone
 - `voice/vad.py`: `Vad.is_speech(chunk: bytes) -> bool` over **`webrtcvad-wheels`** (see Decisions);
   `voice/preroll.py`: a ring buffer holding the last **10 chunks (0.3 s)**
   (`collections.deque(maxlen=10)`) with `push(chunk)` and `take() -> bytes`. Both are pure classes
@@ -145,8 +145,9 @@ uv run listen mic-check 30
   (its name). The same microphone opened again after its stream died is only a line in the log
 
 ## Spike result (2026-12-12, the owner's laptop)
-- **Noticing a change:** Windows names its default microphone in about 1 ms (pycaw), without touching
-  PortAudio. Ask every 2 s; only on a change restart PortAudio and reopen (183 ms)
+- **Noticing a change:** Windows gives the id of its default microphone in about 1 ms (pycaw), without
+  touching PortAudio. (Its name takes 25 ms, because pycaw reads all 87 properties, so it is looked up
+  once per microphone; measured 2026-12-17.) Ask every 2 s; only on a change restart PortAudio and reopen (183 ms)
 - **A stream can die while the default stays the same** (seen once, at the moment something changed in
   Windows' sound settings): `stream.active` went false and Windows still named the same microphone. So
   both checks are needed, not only "did the default change"

@@ -5,16 +5,19 @@ import time
 from collections import deque
 from collections.abc import Callable
 
+from comtypes import COMError
 from sounddevice import PortAudioError, RawInputStream
 
 from listen_agent.core.bus import EventBus
+from listen_agent.core.events import MicrophoneChanged
 from listen_agent.core.worker import Worker
-from listen_agent.voice.microphone import open_microphone
+from listen_agent.voice.microphone import default_microphone, open_microphone
 
 log = logging.getLogger("voice")
 
 BOX_CHUNKS = 100  # of 30 ms each: 3 s
 CHECK_SECONDS = 2.0
+NOT_OPENED_YET = ("", "")
 
 
 class AudioCapture(Worker):
@@ -24,13 +27,16 @@ class AudioCapture(Worker):
     def __init__(
         self,
         bus: EventBus,
-        open_stream: Callable[..., RawInputStream] = open_microphone,
+        open_microphone: Callable[..., RawInputStream] = open_microphone,
+        default_microphone: Callable[[], tuple[str, str]] = default_microphone,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(bus, clock)
-        self.open_stream = open_stream
+        self.open_microphone = open_microphone
+        self.default_microphone = default_microphone
         self.stream: RawInputStream | None = None
-        self.failing = False  # True while no microphone opens, so the log says it only once
+        # the (id, name) of the one in use; None: none can be used
+        self.microphone: tuple[str, str] | None = NOT_OPENED_YET
         # the listener takes chunks out (S2-14); if it is stuck, new chunks push out the oldest
         self.sound: deque[bytes] = deque(maxlen=BOX_CHUNKS)
 
@@ -45,22 +51,32 @@ class AudioCapture(Worker):
             self.close()
 
     def idle(self) -> None:
-        """Every 2 s (nothing is ever sent to this worker's inbox): is the microphone running?"""
+        """Every 2 s (nothing is ever sent to this worker's inbox): is the right one running?"""
         self.wait_seconds = CHECK_SECONDS
         try:
-            if self.stream and self.stream.active:
+            # asked before opening: if it changes in between, the next check sees the difference
+            default = self.default_microphone()
+            if self.stream and self.stream.active and default == self.microphone:
                 return
             if self.stream:
-                log.warning("the microphone stopped; opening it again")
+                log.warning("the microphone stopped, or Windows uses another one; opening it again")
             self.close()
-            self.stream = self.open_stream(self.on_sound)
-        except PortAudioError as error:
-            if not self.failing:
-                log.warning("cannot open a microphone, trying every 2 s: %s", error)
-            self.failing = True
+            self.stream = self.open_microphone(self.on_sound)
+        except (COMError, PortAudioError) as error:
+            self.close()
+            if self.microphone is not None:
+                log.warning("cannot use a microphone, trying every 2 s: %s", error)
+            self.now_using(None)
         else:
-            log.info("the microphone is open")
-            self.failing = False
+            log.info("the microphone is open: %s", default[1])
+            self.now_using(default)
+
+    def now_using(self, microphone: tuple[str, str] | None) -> None:
+        before, self.microphone = self.microphone, microphone
+        # at the start, finding a microphone is no news; finding none is
+        normal_start = before == NOT_OPENED_YET and microphone is not None
+        if microphone != before and not normal_start:
+            self.bus.publish(MicrophoneChanged(microphone[1] if microphone else None))
 
     def close(self) -> None:
         if self.stream:

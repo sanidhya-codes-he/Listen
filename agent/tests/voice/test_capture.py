@@ -1,10 +1,13 @@
 # tests for the capture worker, with made-up sound: never the real microphone
+import queue
 import threading
 
 import pytest
+from comtypes import COMError
 from sounddevice import PortAudioError
 
 from listen_agent.core.bus import EventBus
+from listen_agent.core.events import MicrophoneChanged
 from listen_agent.voice.capture import AudioCapture
 
 
@@ -16,28 +19,45 @@ class FakeStream:
         self.active, self.closed = False, True
 
 
-class FakeMicrophone:
-    """Opens like open_microphone. While `present` is False there is no microphone."""
+LAPTOP, HEADSET = ("id-1", "Laptop microphone"), ("id-2", "Headset")
+
+
+class FakeWindows:
+    """Stands in for the two functions in microphone.py."""
 
     def __init__(self):
-        self.present = True
+        self.default = LAPTOP  # None: there is no microphone
+        self.opens = True
         self.streams = []  # every stream it opened, oldest first
 
-    def __call__(self, on_sound):
-        if not self.present:
-            raise PortAudioError("Error querying device -1")
+    def default_microphone(self):
+        if self.default is None:
+            raise COMError(-2147023728, "Element not found.", (None,) * 5)
+        return self.default
+
+    def open_microphone(self, on_sound):
+        if not self.opens:
+            raise PortAudioError("Error opening RawInputStream")
         self.streams.append(FakeStream())
         return self.streams[-1]
 
 
 @pytest.fixture
-def microphone():
-    return FakeMicrophone()
+def windows():
+    return FakeWindows()
 
 
 @pytest.fixture
-def capture(microphone):
-    return AudioCapture(EventBus(), microphone)
+def capture(windows):
+    return AudioCapture(EventBus(), windows.open_microphone, windows.default_microphone)
+
+
+@pytest.fixture
+def announced(capture):
+    """Call it for the names announced so far (None: no microphone)."""
+    inbox = queue.Queue()
+    capture.bus.subscribe(MicrophoneChanged, inbox)
+    return lambda: [event.name for event in inbox.queue]
 
 
 def hear(capture, data):
@@ -59,41 +79,81 @@ def test_a_chunk_is_a_copy_because_portaudio_reuses_its_memory(capture):
     assert list(capture.sound) == [b"first", b"later"]
 
 
-def test_the_microphone_opens_at_once_and_is_then_checked_every_2_seconds(capture, microphone):
+def test_the_microphone_opens_at_once_and_is_then_checked_every_2_seconds(capture, windows):
     assert capture.wait_seconds == 0  # the first check does not wait
     capture.run_once()
-    assert len(microphone.streams) == 1
+    assert len(windows.streams) == 1
     assert capture.wait_seconds == 2.0
 
 
-def test_a_running_microphone_is_left_alone(capture, microphone):
+def test_a_running_microphone_is_left_alone(capture, windows):
     for _ in range(3):
         capture.idle()
-    assert len(microphone.streams) == 1
+    assert len(windows.streams) == 1
 
 
-def test_a_microphone_that_stopped_is_closed_and_opened_again(capture, microphone):
+def test_a_microphone_that_stopped_is_closed_and_opened_again(capture, windows):
     capture.idle()
-    microphone.streams[0].active = False
+    windows.streams[0].active = False
     capture.idle()
-    first, second = microphone.streams
+    first, second = windows.streams
     assert first.closed
     assert capture.stream is second
 
 
-def test_without_a_microphone_it_keeps_trying_but_logs_it_once(capture, microphone, caplog):
-    microphone.present = False
+def test_without_a_microphone_it_keeps_trying_but_logs_it_once(capture, windows, caplog):
+    windows.default = None
     for _ in range(3):
         capture.idle()
-    assert caplog.text.count("cannot open a microphone") == 1
-    microphone.present = True
+    assert caplog.text.count("cannot use a microphone") == 1
+    windows.default = LAPTOP
     capture.idle()
     assert capture.stream.active
 
 
-def test_stopping_listen_closes_the_microphone(capture, microphone):
+def test_stopping_listen_closes_the_microphone(capture, windows):
     capture.idle()
     stop = threading.Event()
     stop.set()
     capture.run(stop)
-    assert microphone.streams[0].closed
+    assert windows.streams[0].closed
+
+
+def test_another_default_microphone_is_opened_and_announced_once(capture, windows, announced):
+    capture.idle()
+    windows.default = HEADSET
+    for _ in range(3):
+        capture.idle()
+    laptop, headset = windows.streams
+    assert laptop.closed
+    assert capture.stream is headset
+    assert announced() == ["Headset"]
+
+
+def test_the_same_microphone_is_not_announced_at_the_start_or_when_opened_again(
+    capture, windows, announced
+):
+    capture.idle()
+    windows.streams[0].active = False
+    capture.idle()
+    assert len(windows.streams) == 2
+    assert announced() == []
+
+
+def test_no_microphone_is_announced_once_and_so_is_its_return(capture, windows, announced):
+    capture.idle()
+    windows.default = None
+    for _ in range(3):
+        capture.idle()
+    assert announced() == [None]
+    assert windows.streams[0].closed
+    windows.default = LAPTOP
+    capture.idle()
+    assert announced() == [None, "Laptop microphone"]
+
+
+def test_a_microphone_that_will_not_open_counts_as_none(capture, windows, announced):
+    windows.opens = False
+    for _ in range(3):
+        capture.idle()
+    assert announced() == [None]  # also at the start: Listen can't hear, the owner must know

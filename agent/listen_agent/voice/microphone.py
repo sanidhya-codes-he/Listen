@@ -1,11 +1,31 @@
-# the real microphone, through PortAudio; capture.py takes it as a parameter, so tests use a fake
+# the real microphone: Windows names it, PortAudio opens it. capture.py takes both functions as
+# parameters, so tests use fakes
 from collections.abc import Callable
+from functools import cache
 
 import sounddevice as sd
+from pycaw.pycaw import AudioUtilities
 
+from listen_agent.core.com import com_thread
 from listen_agent.voice.vad import SAMPLE_RATE
 
 CHUNK_SAMPLES = 480  # 30 ms
+
+
+def default_microphone() -> tuple[str, str]:
+    """Windows' default microphone as (id, name), in about 1 ms and without touching PortAudio.
+
+    Raises comtypes.COMError if there is none.
+    """
+    with com_thread():
+        microphone_id = AudioUtilities.GetMicrophone().GetId()
+        return microphone_id, _name(microphone_id)
+
+
+@cache  # pycaw reads all 87 properties to find the name: 25 ms, too much for every 2 s
+def _name(microphone_id: str) -> str:
+    microphone = AudioUtilities.GetDeviceEnumerator().GetDevice(microphone_id)
+    return AudioUtilities.CreateDevice(microphone).FriendlyName
 
 
 def open_microphone(on_sound: Callable[..., None]) -> sd.RawInputStream:
