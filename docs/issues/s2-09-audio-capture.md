@@ -31,14 +31,15 @@ microphone check; bounded queue; real names and events; a way to run it by hand;
     pushes out the oldest; the listener notices the full box and logs the warning, not capture
   - the callback never raises or blocks; PortAudio status flags (overflow) are counted and logged
     at most once a minute
-  - the PortAudio calls sit behind an injected `backend` (open stream, query default input) with a
-    fake in tests, like `FakeClock`; CI never touches a real microphone
+  - the PortAudio calls sit in `voice/microphone.py` (`open_microphone`), given to `AudioCapture` as a
+    parameter, with a fake in tests, like `FakeClock`; CI never touches a real microphone
 - `voice/vad.py`: `Vad.is_speech(chunk: bytes) -> bool` over **`webrtcvad-wheels`** (see Decisions);
   `voice/preroll.py`: a ring buffer holding the last **10 chunks (0.3 s)**
   (`collections.deque(maxlen=10)`) with `push(chunk)` and `take() -> bytes`. Both are pure classes
   used by the listener (S2-14); capture itself stays "nothing else" (§4.1).
-- **microphone following lives in the capture worker's `idle()`**, gated to every 2 s with the
-  injected clock, not in S2-16's housekeeping worker (see Decisions). It (a) reopens a dead stream
+- **microphone following lives in the capture worker's `idle()`**, every 2 s (`wait_seconds`: nothing
+  is ever sent to this worker's inbox, so no clock is needed), not in S2-16's housekeeping worker
+  (see Decisions). It (a) reopens a dead stream
   (`stream.active` false, or the open fails: no microphone -> wait and retry every 2 s, §9.1) and
   (b) checks whether the default input changed; on a change it closes the stream, refreshes the
   device list, reopens and publishes `MicrophoneChanged(name: str | None)` (`None` = no
@@ -71,8 +72,8 @@ microphone pop-up (the on-screen bot, a new issue). Command-file reload stays in
 
 ## Done when
 - [ ] VAD marks a short recorded **speech** fixture as speech and silence as silence (see the
-      question on the fixture); pre-roll size and order, drop-oldest and retry timing are tested
-      with a fake VAD and the fake clock
+      question on the fixture); pre-roll size and order, drop-oldest and the retries are
+      tested with a fake microphone
 - [ ] unplugging the headset: the stream recovers when plugged back in; changing the Windows
       default microphone switches to it within a few seconds with one `MicrophoneChanged`
       (manual, with `listen mic-check`, noted in the PR; the pop-up itself is the on-screen bot's
