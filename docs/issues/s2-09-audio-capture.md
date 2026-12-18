@@ -71,17 +71,18 @@ Wake word (S2-10), recording test clips (S2-11), the listener state machine (S2-
 microphone pop-up (the on-screen bot, a new issue). Command-file reload stays in S2-16's housekeeping worker.
 
 ## Done when
-- [ ] VAD marks a short recorded **speech** fixture as speech and silence as silence (see the
+- [x] VAD marks a short recorded **speech** fixture as speech and silence as silence (see the
       question on the fixture); pre-roll size and order, drop-oldest and the retries are
       tested with a fake microphone
-- [ ] unplugging the headset: the stream recovers when plugged back in; changing the Windows
+- [x] unplugging the headset: the stream recovers when plugged back in; changing the Windows
       default microphone switches to it within a few seconds with one `MicrophoneChanged`
       (manual, with `listen mic-check`, noted in the PR; the pop-up itself is the on-screen bot's
-      issue)
-- [ ] CPU use of capture + VAD measured over 60 s with `time.process_time()` (no extra library) and
-      recorded in the PR (target: a few percent of one core)
-- [ ] the spike result (how a default-microphone change is noticed) is written in the PR
-- [ ] the no-file-written test passes; `uv run ruff check .` and the full `uv run pytest` pass
+      issue). Done 2026-12-18 by switching the laptop's microphone off and on in Windows' settings;
+      a change of the default is tested with the fake only (no second microphone, see Decisions)
+- [x] CPU use of capture + VAD measured over 60 s with `time.process_time()` (no extra library) and
+      recorded in the PR (target: a few percent of one core). 1.4 % on 2026-12-18
+- [x] the spike result (how a default-microphone change is noticed) is written in the PR
+- [x] the no-file-written test passes; `uv run ruff check .` and the full `uv run pytest` pass
 
 ## How to test
 ```
@@ -149,6 +150,11 @@ uv run listen mic-check 30
   a quiet room by the sound. Every 2 s capture also asks Windows if the microphone is muted (6 ms):
   muted at the start is announced, unmuted at the start is not, and every change after that is. Listen
   never changes the mute itself: it is the owner's choice
+
+## Manual check (2026-12-18, the owner's laptop, `listen mic-check 60`)
+The microphone was off at the start: "cannot use a microphone" once, `none`, then its name when it
+was allowed again. It was muted in Windows: "muted", then "unmuted" when the owner unmuted it. Five
+stretches of speech started and stopped where the owner spoke. CPU: **1.4 % of one core over 60 s**.
 
 ## Spike result (2026-12-12, the owner's laptop)
 - **Noticing a change:** Windows gives the id of its default microphone in about 1 ms (pycaw), without
