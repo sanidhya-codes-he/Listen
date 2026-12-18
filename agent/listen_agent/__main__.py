@@ -7,6 +7,7 @@ from listen_agent.app import run_agent
 from listen_agent.core.paths import COMMANDS_DIR
 from listen_agent.intent.library import check_commands
 from listen_agent.intent.matcher import try_sentence
+from listen_agent.voice.mic_check import mic_check
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,6 +24,8 @@ def build_parser() -> argparse.ArgumentParser:
     trying = files_actions.add_parser("try", help="show what a sentence would run; runs nothing")
     trying.add_argument("sentence")
     trying.add_argument("--app", help='the app in front, as the app index names it ("Terminal")')
+    mic = commands.add_parser("mic-check", help="show what the microphone hears")
+    mic.add_argument("seconds", type=float, nargs="?", default=30.0, help="how long (default 30)")
     return parser
 
 
@@ -34,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_commands(COMMANDS_DIR)
     if args.command == "commands" and args.action == "try":
         return try_sentence(args.sentence, args.app)
+    if args.command == "mic-check":
+        return mic_check(args.seconds)
     args.show_help()
     return 0
 
