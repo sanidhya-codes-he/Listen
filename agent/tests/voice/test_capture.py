@@ -7,13 +7,16 @@ import pytest
 from sounddevice import CallbackFlags
 
 from listen_agent.core.bus import EventBus
-from listen_agent.core.events import MicrophoneChanged
+from listen_agent.core.events import MicrophoneChanged, MicrophoneMuted
 from listen_agent.voice.capture import AudioCapture
 
 
 @pytest.fixture
 def capture(windows, clock):
-    return AudioCapture(EventBus(), windows.open_microphone, windows.default_microphone, clock)
+    return AudioCapture(
+        EventBus(), windows.open_microphone, windows.default_microphone, windows.microphone_muted,
+        clock,
+    )
 
 
 @pytest.fixture
@@ -22,6 +25,14 @@ def announced(capture):
     inbox = queue.Queue()
     capture.bus.subscribe(MicrophoneChanged, inbox)
     return lambda: [event.name for event in inbox.queue]
+
+
+@pytest.fixture
+def mutes(capture):
+    """Call it for the mute changes announced so far."""
+    inbox = queue.Queue()
+    capture.bus.subscribe(MicrophoneMuted, inbox)
+    return lambda: [event.muted for event in inbox.queue]
 
 
 OK, LOST = CallbackFlags(), CallbackFlags(2)  # 2: "input overflow", sound was lost
@@ -159,3 +170,21 @@ def test_sound_is_never_written_to_disk_or_to_the_log(capture, tmp_path, monkeyp
     capture.run(stop)
     assert list(tmp_path.iterdir()) == []
     assert b"WORDS" not in caplog.text.encode() and "WORDS" not in caplog.text
+
+
+def test_muted_at_the_start_is_announced_and_so_is_each_change(capture, windows, mutes):
+    windows.muted = True
+    capture.idle()
+    capture.idle()
+    assert mutes() == [True]  # once, not every 2 s
+    windows.muted = False
+    capture.idle()
+    windows.muted = True
+    capture.idle()
+    assert mutes() == [True, False, True]
+    assert len(windows.streams) == 1  # the mute is not a reason to open it again
+
+
+def test_an_unmuted_microphone_at_the_start_is_no_news(capture, mutes):
+    capture.idle()
+    assert mutes() == []

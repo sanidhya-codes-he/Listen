@@ -63,3 +63,8 @@ class CommandFailed(Event):
 @dataclass(frozen=True)
 class MicrophoneChanged(Event):
     name: str | None  # what Windows calls the microphone now in use; None: there is none
+
+
+@dataclass(frozen=True)
+class MicrophoneMuted(Event):
+    muted: bool  # True: Windows mutes the microphone, so Listen hears only silence

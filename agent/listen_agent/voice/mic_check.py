@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 
 from listen_agent.core.bus import EventBus
-from listen_agent.core.events import MicrophoneChanged
+from listen_agent.core.events import MicrophoneChanged, MicrophoneMuted
 from listen_agent.voice.capture import AudioCapture
 from listen_agent.voice.vad import Vad
 
@@ -21,6 +21,7 @@ def mic_check(
     capture = capture or AudioCapture(EventBus())
     changes: queue.Queue = queue.Queue()
     capture.bus.subscribe(MicrophoneChanged, changes)
+    capture.bus.subscribe(MicrophoneMuted, changes)
     vad, stop = Vad(), threading.Event()
     thread = threading.Thread(target=capture.run, args=(stop,), name=capture.name)
     out(f"{seconds:g} s: speak, pause, switch the microphone off and on. Ctrl+C stops")
@@ -31,8 +32,7 @@ def mic_check(
     try:
         while time.monotonic() - started < seconds:
             while not changes.empty():
-                name = changes.get().name
-                out(f"{chunks * CHUNK_SECONDS:6.2f} s  microphone: {name or 'none'}")
+                out(f"{chunks * CHUNK_SECONDS:6.2f} s  {_said(changes.get())}")
             if not capture.sound:
                 time.sleep(CHUNK_SECONDS)
                 continue
@@ -56,3 +56,11 @@ def mic_check(
         thread.join()
     out(f"CPU: {100 * used / took:.1f} % of one core over {took:.0f} s (capture, speech detection)")
     return 0
+
+
+def _said(change: MicrophoneChanged | MicrophoneMuted) -> str:
+    if isinstance(change, MicrophoneMuted) and change.muted:
+        return "microphone muted: Listen hears only silence"
+    if isinstance(change, MicrophoneMuted):
+        return "microphone unmuted"
+    return f"microphone: {change.name or 'none'}"

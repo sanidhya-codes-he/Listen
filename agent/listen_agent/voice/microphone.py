@@ -1,10 +1,12 @@
 # the real microphone: Windows names it, PortAudio opens it. capture.py takes both functions as
 # parameters, so tests use fakes
 from collections.abc import Callable
+from ctypes import POINTER, cast
 from functools import cache
 
 import sounddevice as sd
-from pycaw.pycaw import AudioUtilities
+from comtypes import CLSCTX_ALL
+from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 
 from listen_agent.core.com import com_thread
 from listen_agent.voice.vad import SAMPLE_RATE
@@ -26,6 +28,22 @@ def default_microphone() -> tuple[str, str]:
 def _name(microphone_id: str) -> str:
     microphone = AudioUtilities.GetDeviceEnumerator().GetDevice(microphone_id)
     return AudioUtilities.CreateDevice(microphone).FriendlyName
+
+
+def microphone_muted() -> bool:
+    """True if Windows mutes its default microphone: it then sends only silence.
+
+    Raises comtypes.COMError if there is none.
+    """
+    with com_thread():
+        return _muted()
+
+
+# its own function, so pycaw's objects are released before COM is switched off (S2-05)
+def _muted() -> bool:
+    # asked directly: CreateDevice would read all 87 properties first
+    control = AudioUtilities.GetMicrophone().Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+    return bool(cast(control, POINTER(IAudioEndpointVolume)).GetMute())
 
 
 def open_microphone(on_sound: Callable[..., None]) -> sd.RawInputStream:

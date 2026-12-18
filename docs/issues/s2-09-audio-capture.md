@@ -143,6 +143,12 @@ uv run listen mic-check 30
 - **`MicrophoneChanged` is published only for a real change**: another microphone is in use (its name),
   none can be used, missing or it won't open (`None`, once, not every 2 s), or one can be used again
   (its name). The same microphone opened again after its stream died is only a line in the log
+- **A muted microphone is announced** (`MicrophoneMuted`, 2026-12-18). Found by the owner in the first
+  `listen mic-check`: the microphone opened and sent 33 chunks a second, but the loudest sample in 6 s
+  was 1, because Windows' mute was on. A muted microphone sends silence, so Listen cannot tell it from
+  a quiet room by the sound. Every 2 s capture also asks Windows if the microphone is muted (6 ms):
+  muted at the start is announced, unmuted at the start is not, and every change after that is. Listen
+  never changes the mute itself: it is the owner's choice
 
 ## Spike result (2026-12-12, the owner's laptop)
 - **Noticing a change:** Windows gives the id of its default microphone in about 1 ms (pycaw), without

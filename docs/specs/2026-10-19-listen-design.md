@@ -277,7 +277,7 @@ to every recording. While a chime plays, the listener ignores the mic.
 `WakeWordDetected`, `CaptureStarted`, `CaptureEnded`, `UtteranceCaptured`, `Transcribed`,
 `HeardInContinuous`, `IntentMatched`, `IntentNotMatched`, `ConfirmationRequested`,
 `CommandExecuted`, `CommandFailed`, `UndoPerformed`, `ForegroundChanged`, `ModeChanged`,
-`MicrophoneChanged`, `ModuleError`.
+`MicrophoneChanged`, `MicrophoneMuted`, `ModuleError`.
 
 ### 4.4 Speech
 
@@ -286,7 +286,8 @@ to every recording. While a chime plays, the listener ignores the mic.
 - Microphone: always the Windows default input. The audio capture thread asks Windows for it every
   2 s; on a change, or if the stream stopped, it restarts the audio library (its device list is only
   read at the start), reopens the stream and, if the microphone is another one, publishes
-  `MicrophoneChanged`, pop-up "Now listening on: ...". No mic -> wait and retry.
+  `MicrophoneChanged`, pop-up "Now listening on: ...". No mic -> wait and retry. It also asks if
+  Windows mutes the microphone (then it sends only silence) and publishes `MicrophoneMuted` on a change.
 
 ### 4.5 Feedback
 

@@ -20,12 +20,17 @@ class FakeWindows:
     def __init__(self):
         self.default = self.LAPTOP  # None: there is no microphone
         self.opens = True
+        self.muted = False
         self.streams = []  # every stream it opened, oldest first
 
     def default_microphone(self):
         if self.default is None:
             raise COMError(-2147023728, "Element not found.", (None,) * 5)
         return self.default
+
+    def microphone_muted(self):
+        self.default_microphone()  # no microphone: the same error
+        return self.muted
 
     def open_microphone(self, on_sound):
         if not self.opens:

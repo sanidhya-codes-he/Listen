@@ -18,7 +18,9 @@ def quick_checks(monkeypatch):
 
 def checked(windows, sound):
     """The lines mic-check prints for this sound."""
-    capture = AudioCapture(EventBus(), windows.open_microphone, windows.default_microphone)
+    capture = AudioCapture(
+        EventBus(), windows.open_microphone, windows.default_microphone, windows.microphone_muted
+    )
     capture.sound.extend(sound)
     lines = []
     assert mic_check(0.3, lines.append, capture) == 0
@@ -47,3 +49,9 @@ def test_it_prints_that_there_is_no_microphone(windows):
     lines = checked(windows, [])
     assert lines[1] == "  0.00 s  microphone: none"
     assert lines[2].startswith("CPU: ")
+
+
+def test_it_prints_that_windows_mutes_the_microphone(windows):
+    windows.muted = True
+    lines = checked(windows, [])
+    assert lines[1] == "  0.00 s  microphone muted: Listen hears only silence"
