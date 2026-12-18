@@ -36,6 +36,9 @@ the hotkey is released while transcribing?" has a written answer and a test.
 - **A key pressed and released during such a freeze** plays the "not caught" chime, so the owner knows
   to say it again
 - Still open: what happens to a command when the microphone dies while the owner speaks
+- **Found in S2-09 (2026-12-18), for this issue:** a new `Vad` calls the first 6 chunks it sees speech,
+  even in a quiet room. Chunks of exact zeros do not warm it up; 10 chunks of very faint noise (samples
+  of 1 and -1) do. `listen mic-check` only ignores those 6 answers; the listener needs its own answer
 
 ## Out of scope
 Matching and running (S2-16).

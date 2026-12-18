@@ -1,0 +1,39 @@
+# fakes shared by the voice tests: Windows and PortAudio, so no test touches a real microphone
+import pytest
+from comtypes import COMError
+from sounddevice import PortAudioError
+
+
+class FakeStream:
+    active = True
+    closed = False
+
+    def close(self):
+        self.active, self.closed = False, True
+
+
+class FakeWindows:
+    """Stands in for the two functions in microphone.py."""
+
+    LAPTOP, HEADSET = ("id-1", "Laptop microphone"), ("id-2", "Headset")
+
+    def __init__(self):
+        self.default = self.LAPTOP  # None: there is no microphone
+        self.opens = True
+        self.streams = []  # every stream it opened, oldest first
+
+    def default_microphone(self):
+        if self.default is None:
+            raise COMError(-2147023728, "Element not found.", (None,) * 5)
+        return self.default
+
+    def open_microphone(self, on_sound):
+        if not self.opens:
+            raise PortAudioError("Error opening RawInputStream")
+        self.streams.append(FakeStream())
+        return self.streams[-1]
+
+
+@pytest.fixture
+def windows():
+    return FakeWindows()

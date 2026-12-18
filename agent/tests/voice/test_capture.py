@@ -4,48 +4,11 @@ import queue
 import threading
 
 import pytest
-from comtypes import COMError
-from sounddevice import CallbackFlags, PortAudioError
+from sounddevice import CallbackFlags
 
 from listen_agent.core.bus import EventBus
 from listen_agent.core.events import MicrophoneChanged
 from listen_agent.voice.capture import AudioCapture
-
-
-class FakeStream:
-    active = True
-    closed = False
-
-    def close(self):
-        self.active, self.closed = False, True
-
-
-LAPTOP, HEADSET = ("id-1", "Laptop microphone"), ("id-2", "Headset")
-
-
-class FakeWindows:
-    """Stands in for the two functions in microphone.py."""
-
-    def __init__(self):
-        self.default = LAPTOP  # None: there is no microphone
-        self.opens = True
-        self.streams = []  # every stream it opened, oldest first
-
-    def default_microphone(self):
-        if self.default is None:
-            raise COMError(-2147023728, "Element not found.", (None,) * 5)
-        return self.default
-
-    def open_microphone(self, on_sound):
-        if not self.opens:
-            raise PortAudioError("Error opening RawInputStream")
-        self.streams.append(FakeStream())
-        return self.streams[-1]
-
-
-@pytest.fixture
-def windows():
-    return FakeWindows()
 
 
 @pytest.fixture
@@ -110,7 +73,7 @@ def test_without_a_microphone_it_keeps_trying_but_logs_it_once(capture, windows,
     for _ in range(3):
         capture.idle()
     assert caplog.text.count("cannot use a microphone") == 1
-    windows.default = LAPTOP
+    windows.default = windows.LAPTOP
     capture.idle()
     assert capture.stream.active
 
@@ -125,7 +88,7 @@ def test_stopping_listen_closes_the_microphone(capture, windows):
 
 def test_another_default_microphone_is_opened_and_announced_once(capture, windows, announced):
     capture.idle()
-    windows.default = HEADSET
+    windows.default = windows.HEADSET
     for _ in range(3):
         capture.idle()
     laptop, headset = windows.streams
@@ -151,7 +114,7 @@ def test_no_microphone_is_announced_once_and_so_is_its_return(capture, windows, 
         capture.idle()
     assert announced() == [None]
     assert windows.streams[0].closed
-    windows.default = LAPTOP
+    windows.default = windows.LAPTOP
     capture.idle()
     assert announced() == [None, "Laptop microphone"]
 

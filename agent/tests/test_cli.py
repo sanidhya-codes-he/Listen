@@ -83,3 +83,11 @@ def test_commands_try_passes_the_sentence_and_the_app_in_front(monkeypatch):
     assert main(["commands", "try", "new tab", "--app", "Terminal"]) == 0
     assert main(["commands", "try", "open chrome"]) == 0
     assert calls == [("new tab", "Terminal"), ("open chrome", None)]
+
+
+def test_mic_check_runs_for_the_seconds_given_or_30(monkeypatch):
+    calls = []
+    monkeypatch.setattr("listen_agent.__main__.mic_check", lambda s: calls.append(s) or 0)
+    assert main(["mic-check", "60"]) == 0
+    assert main(["mic-check"]) == 0
+    assert calls == [60.0, 30.0]
