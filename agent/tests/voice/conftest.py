@@ -4,6 +4,13 @@ from comtypes import COMError
 from sounddevice import PortAudioError
 
 
+@pytest.fixture(autouse=True)
+def empty_working_folder(tmp_path, monkeypatch):
+    """Every voice test runs in its own empty folder: a file written by mistake never lands in
+    the repository (one did: agent/sound.raw, from a deliberately broken capture.py, 2026-12-18)."""
+    monkeypatch.chdir(tmp_path)
+
+
 class FakeStream:
     active = True
     closed = False

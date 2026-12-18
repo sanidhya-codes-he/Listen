@@ -157,8 +157,8 @@ def test_portaudio_problems_are_logged_at_once_then_at_most_once_a_minute(captur
     assert problems_logged() == [3, 1]
 
 
-def test_sound_is_never_written_to_disk_or_to_the_log(capture, tmp_path, monkeypatch, caplog):
-    monkeypatch.chdir(tmp_path)  # a file written with a relative name would land here
+def test_sound_is_never_written_to_disk_or_to_the_log(capture, tmp_path, caplog):
+    # the working folder is tmp_path (conftest): a file written with a relative name lands here
     caplog.set_level(logging.DEBUG)  # every log line, not only warnings
     spoken = b"\x7fWORDS\x01" * 120  # 960 bytes no log line would contain by chance
     stop = threading.Event()
