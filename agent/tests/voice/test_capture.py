@@ -1,10 +1,11 @@
 # tests for the capture worker, with made-up sound: never the real microphone
+import logging
 import queue
 import threading
 
 import pytest
 from comtypes import COMError
-from sounddevice import PortAudioError
+from sounddevice import CallbackFlags, PortAudioError
 
 from listen_agent.core.bus import EventBus
 from listen_agent.core.events import MicrophoneChanged
@@ -48,8 +49,8 @@ def windows():
 
 
 @pytest.fixture
-def capture(windows):
-    return AudioCapture(EventBus(), windows.open_microphone, windows.default_microphone)
+def capture(windows, clock):
+    return AudioCapture(EventBus(), windows.open_microphone, windows.default_microphone, clock)
 
 
 @pytest.fixture
@@ -60,9 +61,12 @@ def announced(capture):
     return lambda: [event.name for event in inbox.queue]
 
 
-def hear(capture, data):
+OK, LOST = CallbackFlags(), CallbackFlags(2)  # 2: "input overflow", sound was lost
+
+
+def hear(capture, data, status=OK):
     """What PortAudio does every 30 ms: hand over its memory, the sample count, times and flags."""
-    capture.on_sound(data, 480, None, None)
+    capture.on_sound(data, 480, None, status)
 
 
 def test_the_sound_box_keeps_only_the_newest_3_seconds(capture):
@@ -157,3 +161,38 @@ def test_a_microphone_that_will_not_open_counts_as_none(capture, windows, announ
     for _ in range(3):
         capture.idle()
     assert announced() == [None]  # also at the start: Listen can't hear, the owner must know
+
+
+def test_portaudio_problems_are_logged_at_once_then_at_most_once_a_minute(capture, clock, caplog):
+    def problems_logged():
+        """The number in each log line about PortAudio's problems."""
+        return [record.args[0] for record in caplog.records if "PortAudio" in record.msg]
+
+    capture.idle()
+    assert problems_logged() == []  # nothing went wrong yet
+    for status in (LOST, OK, LOST, LOST):
+        hear(capture, bytes(960), status)
+    capture.idle()
+    assert problems_logged() == [3]
+    hear(capture, bytes(960), LOST)
+    clock.advance(58)
+    capture.idle()
+    assert len(problems_logged()) == 1  # less than a minute later: it waits
+    clock.advance(2)
+    capture.idle()
+    assert problems_logged() == [3, 1]
+
+
+def test_sound_is_never_written_to_disk_or_to_the_log(capture, tmp_path, monkeypatch, caplog):
+    monkeypatch.chdir(tmp_path)  # a file written with a relative name would land here
+    caplog.set_level(logging.DEBUG)  # every log line, not only warnings
+    spoken = b"\x7fWORDS\x01" * 120  # 960 bytes no log line would contain by chance
+    stop = threading.Event()
+    capture.idle()
+    for _ in range(200):
+        hear(capture, spoken, LOST)
+    capture.idle()
+    stop.set()
+    capture.run(stop)
+    assert list(tmp_path.iterdir()) == []
+    assert b"WORDS" not in caplog.text.encode() and "WORDS" not in caplog.text

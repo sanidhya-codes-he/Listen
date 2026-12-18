@@ -17,6 +17,7 @@ log = logging.getLogger("voice")
 
 BOX_CHUNKS = 100  # of 30 ms each: 3 s
 CHECK_SECONDS = 2.0
+PROBLEMS_EVERY = 60.0  # seconds: at most one log line about PortAudio's problems
 NOT_OPENED_YET = ("", "")
 
 
@@ -39,10 +40,15 @@ class AudioCapture(Worker):
         self.microphone: tuple[str, str] | None = NOT_OPENED_YET
         # the listener takes chunks out (S2-14); if it is stuck, new chunks push out the oldest
         self.sound: deque[bytes] = deque(maxlen=BOX_CHUNKS)
+        # chunks PortAudio flagged; only its thread adds, only this one reads, so no lock
+        self.problems = 0
+        self.problems_logged, self.logged_at = 0, -PROBLEMS_EVERY
 
     def on_sound(self, data: object, frames: int, when: object, status: object) -> None:
         """PortAudio calls this in its own thread every 30 ms, so it must never wait or raise."""
         self.sound.append(bytes(data))  # a copy: PortAudio reuses its memory
+        if status:
+            self.problems += 1
 
     def run(self, stop: threading.Event) -> None:
         try:
@@ -53,6 +59,7 @@ class AudioCapture(Worker):
     def idle(self) -> None:
         """Every 2 s (nothing is ever sent to this worker's inbox): is the right one running?"""
         self.wait_seconds = CHECK_SECONDS
+        self.log_problems()
         try:
             # asked before opening: if it changes in between, the next check sees the difference
             default = self.default_microphone()
@@ -70,6 +77,13 @@ class AudioCapture(Worker):
         else:
             log.info("the microphone is open: %s", default[1])
             self.now_using(default)
+
+    def log_problems(self) -> None:
+        new = self.problems - self.problems_logged
+        if new and self.clock() - self.logged_at >= PROBLEMS_EVERY:
+            log.warning("PortAudio reported a problem with %d chunks of sound (lost or late)", new)
+            self.problems_logged += new
+            self.logged_at = self.clock()
 
     def now_using(self, microphone: tuple[str, str] | None) -> None:
         before, self.microphone = self.microphone, microphone
