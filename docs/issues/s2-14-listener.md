@@ -26,6 +26,20 @@ the hotkey is released while transcribing?" has a written answer and a test.
   more than about 60% of the last minute
 - every transition tested with fake events and the fake clock (no audio needed)
 
+## Decisions (made 2026-12-15 with the owner, during S2-09)
+- **One listener, two inboxes.** Events (key pressed, key released) come through the normal `inbox`;
+  sound comes through `AudioCapture.sound`, a `deque(maxlen=100)` that keeps the newest 3 s. The
+  listener looks in the sound box every 0.03 s (`wait_seconds = 0.03`, emptied in `idle()`), and
+  empties it before it handles an event, so "key released" comes after the words spoken before it
+- **After a freeze of 3 s or more, start fresh.** A full sound box means that the listener was stuck:
+  it throws that sound away and logs one warning
+- **A key pressed and released during such a freeze** plays the "not caught" chime, so the owner knows
+  to say it again
+- Still open: what happens to a command when the microphone dies while the owner speaks
+- **Found in S2-09 (2026-12-18), for this issue:** a new `Vad` calls the first 6 chunks it sees speech,
+  even in a quiet room. Chunks of exact zeros do not warm it up; 10 chunks of very faint noise (samples
+  of 1 and -1) do. `listen mic-check` only ignores those 6 answers; the listener needs its own answer
+
 ## Out of scope
 Matching and running (S2-16).
 

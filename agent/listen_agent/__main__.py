@@ -23,6 +23,8 @@ def build_parser() -> argparse.ArgumentParser:
     trying = files_actions.add_parser("try", help="show what a sentence would run; runs nothing")
     trying.add_argument("sentence")
     trying.add_argument("--app", help='the app in front, as the app index names it ("Terminal")')
+    mic = commands.add_parser("mic-check", help="show what the microphone hears")
+    mic.add_argument("seconds", type=float, nargs="?", default=30.0, help="how long (default 30)")
     return parser
 
 
@@ -34,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
         return check_commands(COMMANDS_DIR)
     if args.command == "commands" and args.action == "try":
         return try_sentence(args.sentence, args.app)
+    if args.command == "mic-check":
+        # loaded only here: PortAudio and pycaw take about 0.27 s, which no other command needs
+        from listen_agent.voice import mic_check
+
+        return mic_check.mic_check(args.seconds)
     args.show_help()
     return 0
 

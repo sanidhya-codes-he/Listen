@@ -233,15 +233,15 @@ Chrome profiles (only the profile flag, never arbitrary arguments).
 
 | Thread | Job |
 |---|---|
-| Audio capture | 30 ms chunks from the mic into the audio queue; nothing else |
-| Listener | VAD + wake word; the state machine (§4.2) |
+| Audio capture | 30 ms chunks from the mic into the sound box (the newest 3 s); every 2 s: is the mic running, and still Windows' default? |
+| Listener | VAD + wake word; the state machine (§4.2). Two inboxes: events, and the sound box |
 | Transcriber | Whisper, one recording at a time |
 | Intent | Matching and confirmations |
 | Executor | Actions, routines, the undo slot |
 | Feedback | Chimes, pop-ups, ducking |
 | Usage | Foreground window every 2 s (§5.5) |
 | Storage | The **only** SQLite writer; batches every second |
-| Housekeeping | Every 2 s: default mic changed? command files changed? |
+| Housekeeping | Every 2 s: command files changed? |
 | Hotkeys | Push-to-talk and continuous on/off |
 | Sync | §6 |
 
@@ -277,15 +277,18 @@ to every recording. While a chime plays, the listener ignores the mic.
 `WakeWordDetected`, `CaptureStarted`, `CaptureEnded`, `UtteranceCaptured`, `Transcribed`,
 `HeardInContinuous`, `IntentMatched`, `IntentNotMatched`, `ConfirmationRequested`,
 `CommandExecuted`, `CommandFailed`, `UndoPerformed`, `ForegroundChanged`, `ModeChanged`,
-`MicrophoneChanged`, `ModuleError`.
+`MicrophoneChanged`, `MicrophoneMuted`, `ModuleError`.
 
 ### 4.4 Speech
 
 - Wake word: openWakeWord ("Hey Jarvis"). VAD before it.
 - STT: faster-whisper, `tiny.en` vs `base.en` in `int8`, chosen by benchmark (§9.4).
-- Microphone: always the Windows default input. Housekeeping refreshes the audio library's device
-  list (known caching quirk) and compares every 2 s; on change, reopen the stream, publish
-  `MicrophoneChanged`, pop-up "Now listening on: ...". No mic -> wait and retry.
+- Microphone: always the Windows default input. The audio capture thread asks Windows for it every
+  2 s; on a change, or if the stream stopped, it restarts the audio library (its device list is only
+  read at the start), reopens the stream and, if the microphone is another one, publishes
+  `MicrophoneChanged`; the always-on-screen bot (a new issue, owner 2026-12-11) shows it, not a
+  pop-up. No mic -> wait and retry. It also asks if
+  Windows mutes the microphone (then it sends only silence) and publishes `MicrophoneMuted` on a change.
 
 ### 4.5 Feedback
 
@@ -533,7 +536,7 @@ Rules: contain, tell briefly, recover on its own.
 
 | Failure | Behaviour |
 |---|---|
-| No microphone | pop-up; check every 2 s; resume automatically |
+| No microphone | shown by the on-screen bot (a new issue); check every 2 s; resume automatically |
 | Model will not load | pop-up naming the problem; stop at start-up |
 | No match / low confidence | chime (not in continuous mode); saved; thresholds decide |
 | Action fails or raises | pop-up "Couldn't open X"; `failed` with reason; undo slot untouched; traceback to log |
