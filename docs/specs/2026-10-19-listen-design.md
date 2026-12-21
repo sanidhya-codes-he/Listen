@@ -286,7 +286,8 @@ to every recording. While a chime plays, the listener ignores the mic.
 - Microphone: always the Windows default input. The audio capture thread asks Windows for it every
   2 s; on a change, or if the stream stopped, it restarts the audio library (its device list is only
   read at the start), reopens the stream and, if the microphone is another one, publishes
-  `MicrophoneChanged`, pop-up "Now listening on: ...". No mic -> wait and retry. It also asks if
+  `MicrophoneChanged`; the always-on-screen bot (a new issue, owner 2026-12-11) shows it, not a
+  pop-up. No mic -> wait and retry. It also asks if
   Windows mutes the microphone (then it sends only silence) and publishes `MicrophoneMuted` on a change.
 
 ### 4.5 Feedback
@@ -535,7 +536,7 @@ Rules: contain, tell briefly, recover on its own.
 
 | Failure | Behaviour |
 |---|---|
-| No microphone | pop-up; check every 2 s; resume automatically |
+| No microphone | shown by the on-screen bot (a new issue); check every 2 s; resume automatically |
 | Model will not load | pop-up naming the problem; stop at start-up |
 | No match / low confidence | chime (not in continuous mode); saved; thresholds decide |
 | Action fails or raises | pop-up "Couldn't open X"; `failed` with reason; undo slot untouched; traceback to log |
