@@ -130,6 +130,16 @@ def test_no_microphone_is_announced_once_and_so_is_its_return(capture, windows, 
     assert announced() == [None, "Laptop microphone"]
 
 
+def test_an_oserror_from_windows_also_counts_as_no_microphone(capture, windows, announced):
+    # pycaw's first call, CoCreateInstance, raises OSError and not COMError (S2-05, PR 96 review)
+    capture.idle()
+    windows.default, windows.missing = None, OSError(22, "CoInitialize has not been called")
+    for _ in range(3):
+        capture.idle()
+    assert announced() == [None]
+    assert windows.streams[0].closed
+
+
 def test_a_microphone_that_will_not_open_counts_as_none(capture, windows, announced):
     windows.opens = False
     for _ in range(3):

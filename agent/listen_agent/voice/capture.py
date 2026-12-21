@@ -69,7 +69,9 @@ class AudioCapture(Worker):
             if not (self.stream and self.stream.active and default == self.microphone):
                 self.open(default)
             muted = self.microphone_muted()
-        except (COMError, PortAudioError) as error:
+        # pycaw raises COMError, or OSError from its first call; PortAudio raises its own. Not every
+        # Exception: a real bug would then look like "cannot use a microphone"
+        except (COMError, OSError, PortAudioError) as error:
             self.close()
             if self.microphone is not None:
                 log.warning("cannot use a microphone, trying every 2 s: %s", error)
