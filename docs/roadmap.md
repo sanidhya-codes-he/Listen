@@ -11,7 +11,7 @@ every issue's state from GitHub, updates the status table and the ready line, an
 after a major issue merges, its dependents' files are refreshed.
 
 ## Ready to start now
-Everything these depend on is done: S2-06, S2-07, S2-09, S2-13. On the critical path: S2-09.
+Everything these depend on is done: S2-06, S2-07, S2-10, S2-11, S2-13. On the critical path: S2-11.
 
 ## The flowchart
 
@@ -41,7 +41,7 @@ Fill in the GitHub number after `gh issue create`; `draw_flowchart.py` keeps the
 | S2-06 | Executor, undo and routines | S2-04, S2-05 | [s2-06-executor-undo-routines.md](issues/s2-06-executor-undo-routines.md) | #21 | todo |
 | S2-07 | Confidence thresholds, risk and continuous-mode guardrails | S2-02 | [s2-07-thresholds.md](issues/s2-07-thresholds.md) | #22 | todo |
 | S2-08 | Switch from pip + venv to uv | M1 | [s2-08-switch-to-uv.md](issues/s2-08-switch-to-uv.md) | #23 | done (#69) |
-| S2-09 | Audio capture, VAD and microphone following | S2-08 | [s2-09-audio-capture.md](issues/s2-09-audio-capture.md) | #24 | todo |
+| S2-09 | Audio capture, VAD and microphone following | S2-08 | [s2-09-audio-capture.md](issues/s2-09-audio-capture.md) | #24 | done (#96) |
 | S2-10 | Wake word ("Hey Jarvis") | S2-09 | [s2-10-wake-word.md](issues/s2-10-wake-word.md) | #25 | todo |
 | S2-11 | `listen record-tests`: the owner's voice clips | S2-09 | [s2-11-record-tests.md](issues/s2-11-record-tests.md) | #26 | todo |
 | S2-12 | Transcriber and model benchmark | S2-09, S2-11 | [s2-12-transcriber.md](issues/s2-12-transcriber.md) | #27 | todo |
