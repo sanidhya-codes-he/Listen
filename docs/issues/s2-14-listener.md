@@ -17,6 +17,17 @@ This is where the modes meet. A state machine makes every situation explicit, so
 the hotkey is released while transcribing?" has a written answer and a test.
 
 ## Scope
+(updated 2026-12-22 after S2-09 merged (PR #96): the real names the listener uses, and what it must
+listen for)
+
+- the pieces S2-09 delivered (`voice/`): take chunks with `capture.sound.popleft()` (30 ms of
+  `bytes`; `listen mic-check` in `voice/mic_check.py` is a working loop to copy: it counts
+  chunks, skips the first `IGNORED_CHUNKS = 6` speech answers, and ends speech after
+  `QUIET_CHUNKS = 23` quiet ones); `Vad.is_speech(chunk)`; `PreRoll.push(chunk)` for every chunk
+  and `take()` when a recording starts; `Feedback.chime_playing` (`shell/feedback.py`): while it
+  is set, drop the chunks. The listener also subscribes to `MicrophoneChanged` (a name, or `None`
+  when no microphone can be used) and `MicrophoneMuted`: this is how it learns that the microphone
+  died while the owner speaks (the question below), and that Listen hears only silence
 - states: `Idle -> Capturing -> Transcribing -> Idle`, and `Awaiting yes/no` (up to 8 s, no wake
   word needed; "yes" runs, "no" or timeout cancels)
 - triggers: wake word (only on VAD-speech chunks), hotkey pressed, speech in continuous mode
