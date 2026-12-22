@@ -50,8 +50,8 @@
 while the lessons are fresh, and the stage's last issue (S2-19) polishes the whole. Each section
 is taught from zero: the problem first, then the idea, an analogy and where it stops being true,
 the real code and real output, the usual mistakes, and a quick check (answers at the end). So far
-it covers fourteen issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01, S2-20, S2-05, S2-02
-and S2-15.
+it covers fifteen issues: M1, M2, M3, M4, M5, M6, S2-08, S2-03, S2-04, S2-01, S2-20, S2-05, S2-02,
+S2-15 and S2-09.
 \end{abstract}
 
 \tableofcontents
@@ -1636,6 +1636,267 @@ restore do? (c) In continuous mode a command fails. What do you see and hear?
 \end{quickcheck}
 
 % =====================================================================
+\section{S2-09: capturing sound and following the microphone}
+\subsection{The problem}
+Everything voice-related in Listen starts with sound from the microphone. Three jobs follow from
+that:
+\begin{itemize}[itemsep=1pt]
+  \item Take sound from the Windows default microphone, steadily, without ever blocking.
+  \item Tell speech from quiet, cheaply. The wake word and Whisper are expensive, so they run only
+        when this cheap gate says ``speech''.
+  \item Keep working when the microphone changes: unplugged, replaced, muted or stopped.
+\end{itemize}
+\noindent This issue builds all three. It does not decide what the sound means. The listener
+(S2-14) does that later.
+
+\subsection{The idea: audio, samples and chunks}
+The owner asked on 18 December: ``what is the difference between audio itself and a chunk, it is
+being referred to everywhere?'' and ``what does 33 chunks arrive each second even mean?'' The answer
+is three words, each one built from the one before.
+
+\begin{concept}{sample, audio, chunk}
+A \textbf{sample} is one measurement of the air at the microphone, a single number. Near 0 means
+still air. A big number, positive or negative, means the air moves hard. \textbf{Audio} is the long
+row of samples, with no end while the microphone is open. A \textbf{chunk} is a small group of
+samples that PortAudio hands to the program in one go. A chunk is not a different kind of sound. It
+is only the size in which the sound arrives.
+\end{concept}
+
+\noindent Listen asks for 16,000 samples a second, each 2 bytes (16-bit, one channel), and chunks of
+480 samples. Each fact comes from the one before:
+\begin{center}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{fact} & \textbf{calculation} \\
+\midrule
+1 chunk = 480 samples & set in the code with \texttt{blocksize=480} \\
+1 chunk = 30 ms & $480 / 16000 = 0.030$ s \\
+1 chunk = 960 bytes & $480 \times 2$ bytes \\
+33 chunks a second & $1000\ \text{ms} / 30\ \text{ms} = 33.3$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent The numbers are real. The owner's recording \texttt{tests/audio/speech.wav} (the owner says ``open
+Notepad'') has 24,480 samples, which is $1.53 \times 16000$, and that is exactly 51 chunks.
+Why 30 ms? The speech detector accepts only 10, 20 or 30 ms pieces. Small pieces also keep the
+delay low: with 1-second chunks, Listen would hear the first word up to a second late.
+
+\begin{analogy}
+A book that is written while you read it. One letter is a sample, the text is the audio, and one
+page of exactly 480 letters is a chunk. Every 30 ms the writer tears off a full page and gives it
+to Listen. \emph{Where it breaks:} you can read a book again, in any order. Sound comes once, in
+time order. A page that nobody takes is lost for ever.
+\end{analogy}
+
+\subsection{The sound box}
+PortAudio (the library that talks to the microphone) calls a function of ours, \texttt{on\_sound},
+every 30 ms, in a thread that PortAudio owns. That function must be fast and must never fail. So it
+does one thing: it puts a copy of the chunk in a box.
+\begin{lstlisting}[language=Python]
+BOX_CHUNKS = 100  # of 30 ms each: 3 s
+self.sound: deque[bytes] = deque(maxlen=BOX_CHUNKS)
+
+def on_sound(self, data, frames, when, status):
+    self.sound.append(bytes(data))  # a copy: PortAudio reuses its memory
+    if status:
+        self.problems += 1
+\end{lstlisting}
+\noindent \texttt{bytes(data)} is the copy. PortAudio writes the next chunk into the same memory, so
+a reference would change under the reader's hands. A test checks this. \texttt{deque(maxlen=100)} is
+a queue with a size limit: when it is full, a new item pushes out the oldest, and nothing waits.
+Shown with a box of 3 (real output):
+\begin{lstlisting}
+after chunk 3 [1, 2, 3]
+after chunk 4 [2, 3, 4]       <- chunk 1 pushed out
+after chunk 5 [3, 4, 5]
+\end{lstlisting}
+\noindent So if the listener stops taking chunks (a freeze), Listen keeps the newest 3 s and
+forgets the older sound. Sound is not sent over the event bus: 33 events a second to every
+subscriber is not what the bus is for.
+
+\subsubsection{Why the sound has its own box}
+The first idea was to put sound into the listener's normal inbox, next to events like ``push-to-talk
+key pressed''. On 13 December the owner said they did not understand ``between what two things the
+queue is being shared''. The answer: sound (33 times a second, always) and events (now and then)
+would use one inbox, and the listener takes out whatever is first. The danger is a full inbox with
+a limit of 3 items. A key press arrives, then sound keeps coming:
+\begin{center}
+\begin{tabular}{l l l}
+\toprule
+\textbf{arrives} & \textbf{drop the oldest} & \textbf{drop the newest} \\
+\midrule
+key press & KEY & KEY \\
+sound 1, sound 2 & KEY, 1, 2 (full) & KEY, 1, 2 (full) \\
+sound 3 & 1, 2, 3 \quad \textbf{KEY is lost} & KEY, 1, 2 \quad sound 3 is lost \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent Losing 30 ms of sound is harmless. Losing the key press loses the whole command. The
+owner then asked (with the \texttt{grilling} skill) whether hotkeys and audio should have different
+inboxes, and chose two inboxes (answered ``yes to both'' on 13 December and again on 15 December).
+It was also tried on the real \texttt{Worker}: one shared inbox that drops its oldest entry can drop
+a key press, and \texttt{EventBus.publish} waits for ever when an inbox is full. The price is small:
+the listener looks in the sound box every 0.03 s, so a chunk waits about 15 ms (46 ms at worst)
+instead of 0.2 ms.
+
+\subsection{Speech detection and the pre-roll}
+\texttt{Vad} (voice activity detection) wraps \texttt{webrtcvad-wheels}. One chunk goes in, a yes
+or no comes out:
+\begin{lstlisting}[language=Python]
+STRICTNESS = 1   # 0 lets the most through, 3 the least
+def is_speech(self, chunk: bytes) -> bool:
+    return self._vad.is_speech(chunk, SAMPLE_RATE)
+\end{lstlisting}
+\noindent Real output on the owner's recording, one letter per chunk (\texttt{S} speech,
+\texttt{.} not):
+\begin{lstlisting}
+SSSSSS.....SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS....
+\end{lstlisting}
+\noindent The strictness was \emph{measured on the owner's voice} (12 December), not guessed. At
+normal volume all four levels find the speech. At a tenth of the volume, like speaking across the
+room, level 2 drops a chunk and level 3 finds almost nothing. On a steady hiss, levels 1, 2 and 3
+are alike. The reason for choosing 1: a missed word is a lost command, a false alarm only costs a
+little CPU. The owner also chose their own voice as the speech fixture, committed publicly, so CI runs
+the speech test too (11 December).
+
+Look at the first six \texttt{S}. The recording is quiet at its start, so they are false alarms: a
+new detector calls its first 6 chunks speech, once per start. \texttt{mic-check} ignores them, and
+S2-14 must have its own answer (written in that issue file). A sound check on real data found this,
+which a made-up tone would not have.
+
+The \texttt{PreRoll} keeps the last 10 chunks (0.3 s) so that a recording does not lose its first
+word (spec §4.2). The listener (S2-14) will put these chunks in front of a recording.
+\begin{lstlisting}[language=Python]
+self._chunks: deque[bytes] = deque(maxlen=CHUNKS)    # 10
+def take(self) -> bytes:
+    sound = b"".join(self._chunks)
+    self._chunks.clear()       # the next recording starts with no old sound
+    return sound
+\end{lstlisting}
+\noindent Real output: after pushing 12 chunks, \texttt{take()} gives 9600 bytes (10 chunks of 960)
+and the next \texttt{take()} gives 0.
+
+\subsection{Following the microphone every 2 seconds}
+The worker's \texttt{idle()} method runs every 2 s (nothing is ever sent to this worker's inbox, so
+it is always idle). It asks two questions:
+\begin{enumerate}[itemsep=1pt]
+  \item Is the stream running, and is it still the Windows default microphone? If not, close it and
+        open it again.
+  \item Is the microphone muted in Windows?
+\end{enumerate}
+\begin{lstlisting}[language=Python]
+default = self.default_microphone()
+if not (self.stream and self.stream.active and default == self.microphone):
+    self.open(default)
+muted = self.microphone_muted()
+\end{lstlisting}
+\noindent Both parts of the \texttt{if} are needed. A spike on 12 December saw a stream die while
+Windows still named the same microphone, and a change of default can happen while the stream is
+fine. The cost differs a lot. Asking Windows for the default id takes about 1 ms and does not touch
+PortAudio. Restarting PortAudio and opening the stream takes 183 ms and closes every open stream.
+So Listen asks cheaply every 2 s and restarts only on a change.
+
+Two more measured facts shaped this. First, Bluetooth headphones that connect cost up to half the
+chunks for about 4 s with no flag, and the stream recovered alone, so fewer chunks is not a reason
+to reopen. Second, this check lives in the \emph{capture} worker and not in S2-16's housekeeping
+worker. Restarting PortAudio from a second thread while the capture thread opens a stream is a
+race, and the thread that owns the stream must be the one that reopens it.
+
+\subsubsection{Announce only real changes}
+Every 2 s the worker may see the same state again. It publishes an event only when something truly
+changed, the owner's rule of 15 December. A trace:
+\begin{center}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{what happens} & \textbf{what Listen does} \\
+\midrule
+start, microphone works, not muted & nothing: this is no news \\
+start, no microphone & one warning in the log, \texttt{MicrophoneChanged(None)} once (not every 2 s) \\
+the microphone comes back & \texttt{MicrophoneChanged(name)} \\
+the same microphone, stream stopped & reopened, a line in the log only \\
+Windows mutes it (also at start) & \texttt{MicrophoneMuted(True)}, a warning \\
+Windows unmutes it & \texttt{MicrophoneMuted(False)} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent The owner decided that the microphone messages come from a small bot that stays on the
+screen (a new issue), not from a Windows pop-up. So this issue only publishes the events.
+
+\subsubsection{When is a chunk flagged, and when is the log written?}
+The owner asked on 18 December when chunks are flagged and how the log is written, ``is it every
+60 seconds or every new flagged chunks''. PortAudio flags a chunk when the hand-over went wrong. An
+\emph{input overflow} means its waiting area was full and sound was lost, for example when Python
+did not run the callback in time. The answer to the second question is neither choice alone. Both
+must be true: there is a \emph{new} flagged chunk, \emph{and} 60 s have passed since the last line.
+\begin{lstlisting}[language=Python]
+new = self.problems - self.problems_logged
+if new and self.clock() - self.logged_at >= PROBLEMS_EVERY:
+    log.warning("PortAudio reported a problem with %d chunks of sound (lost or late)", new)
+\end{lstlisting}
+\noindent With flags at seconds 10, 30 and 75 the log gets a line at about 10, about 70 and about
+130 s. The line at 70 counts the flag from second 30, and the line at 130 the one from second 75.
+Without flags there are no lines. With flags all the time there is one line a minute.
+
+\subsection{What went wrong, and how it was caught}
+\begin{caution}
+\textbf{``Works'' but silent: the muted microphone.} The owner ran \texttt{mic-check}, switched the
+microphone off and on, and wrote on 18 December: ``although it detects the microphone I don't think
+it is taking in any input''. The stream was fine: 33 chunks a second, no flags. But the loudest
+sample in 6 s was 1, against 4 for normal room noise. Windows had the microphone \emph{muted}, and a
+muted microphone still sends chunks, each one silence. A muted microphone looks like a quiet room.
+None of the 397 tests had a silent-because-muted case. A manual check found a gap that tests with
+made-up chunks could not. The owner then decided that Listen announces a mute and never changes the
+mute itself, because the mute is the owner's choice. Asking Windows costs 6 ms.
+\end{caution}
+
+\begin{caution}
+\textbf{A break that wrote a file, and a file that was committed.} The test ``sound never reaches the
+disk'' must fail when the code does write sound, so a deliberate break made \texttt{on\_sound} write
+every chunk to \texttt{sound.raw}. That test ran in an empty folder and caught it. But all the other
+capture tests ran with the same break, in \texttt{agent/}, so they wrote \texttt{agent/sound.raw}
+(its bytes match those tests: \texttt{00 01 02} \ldots, then \texttt{first}, \texttt{later}, then
+silence). A \texttt{git add agent} then put it into commit \texttt{9d531fd}. It was removed, and now every voice test runs in its own empty folder, so a break cannot leave a file in
+the repository. Also: 38 deliberate breaks were made, and the first round let four through. They
+showed weak tests: the old stream kept open when a check fails, a log line written before a minute
+had passed, a \texttt{debug} log line holding the sound, and the first check waiting 2 s. All four
+tests were made stronger.
+\end{caution}
+
+\begin{caution}
+\textbf{The review: three findings.}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \emph{Important: Listen could go deaf without a sign.} \texttt{idle()} caught only
+        \texttt{COMError} and \texttt{PortAudioError}. But pycaw's first call
+        (\texttt{CoCreateInstance}) raises \texttt{OSError} when COM is not set up. Then the old
+        microphone stayed named, no \texttt{MicrophoneChanged} was published, and the log got a full
+        traceback at every check (30 a minute). The fix adds \texttt{OSError} to the list. It does
+        not catch every \texttt{Exception}, because a real bug would then look like ``cannot use a
+        microphone''. The new test failed first and fails again if \texttt{OSError} is removed.
+  \item \emph{Minor: every \texttt{listen} command loaded PortAudio and pycaw.} The import of
+        \texttt{mic\_check} moved inside the \texttt{mic-check} branch. \texttt{listen commands
+        check} went from about 2.3 s to 1.4 s.
+  \item \emph{Minor: the spec still promised a pop-up} for microphone messages. It now says the
+        always-on-screen bot shows them.
+\end{itemize}
+\end{caution}
+
+\subsection{What it does not do}
+No real change of the default microphone was tested: the owner has one microphone, so that part is
+tested with a fake, and ``PortAudio opens the new default after a restart'' is an assumption. A
+laptop that sleeps was not tested; a stream that says ``active'' but sends nothing is not noticed.
+A microphone level near 0\,\% is not muted, but it is almost silent, and Listen does not say so.
+Nothing takes chunks out of the box yet (S2-14), the agent does not start the worker (S2-16), and
+nothing shows the announcements yet. The measured cost, on the owner's laptop over 60 s with
+\texttt{listen mic-check}: \textbf{1.4\,\% of one core} for capture and speech detection together.
+
+\begin{quickcheck}{14}
+(a) The listener freezes for 5 s while the microphone keeps working. How much sound does Listen
+still have afterwards, and what happens to the rest? Does an error appear? (b) Windows has the
+microphone muted when Listen starts, and the owner unmutes it later. Which events are published,
+and is \texttt{MicrophoneChanged} one of them?
+\end{quickcheck}
+
+% =====================================================================
 \section{Key takeaways so far}
 \begin{center}
 \renewcommand{\arraystretch}{1.2}
@@ -1657,6 +1918,7 @@ S2-20 & start a store app by its id; the first entry for a name wins, so order d
 S2-05 & an allow list says what is permitted, a block list catches good keys that are bad together; keys go only into the app in front; set the state, never toggle it, and return the old one \\
 S2-02 & a pure function fits the whole sentence to the most specific pattern or says why not; slots reach parameters through the command file, so the rule is visible; two readers of one field must read it the same way \\
 S2-15 & write down how to undo before changing anything, whole or not at all; one failing step must not silence the chime; a test of a per-thread set-up needs a fresh process \\
+S2-09 & audio is a row of samples handed over in 30 ms chunks; a bounded box that drops the oldest never blocks, and sound and key presses get separate inboxes; ask cheaply every 2 s, restart only on a change, announce only real changes; ``no error'' does not mean ``it works'' \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1718,6 +1980,14 @@ S2-15 & write down how to undo before changing anything, whole or not at all; on
         101, because the saved name \texttt{Spotify.exe} does not match \texttt{chrome.exe}, so
         Chrome keeps its own level; the file is then removed. (c) The pop-up ``Couldn't do that''
         with the reason, and no chime.
+  \item (a) The box holds the newest 3 s (100 chunks). Of the 5 s, about 2 s (roughly 67 chunks)
+        were pushed out and are gone; no error appears, because \texttt{deque(maxlen=100)} drops
+        the oldest chunk without waiting. Capture itself never stops. Then the owner's rule for
+        S2-14 applies: a full box means a freeze of 3 s or more, so the listener throws those 3 s
+        away too, starts fresh and logs one warning. (b) \texttt{MicrophoneMuted(True)} at the
+        start (a muted microphone is news at the start), then \texttt{MicrophoneMuted(False)} when
+        it is unmuted. \texttt{MicrophoneChanged} is not published: the microphone itself did not
+        change, and a working microphone at the start is no news.
 \end{enumerate}
 
 \end{document}
